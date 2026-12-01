@@ -69,13 +69,24 @@ export function generateTowerLayers(options: GenerateTowerOptions): TowerLayer[]
       : level * 7919 + 1337;
   const rand = createSeededRandom(seed);
 
-  // 100+ 关阶梯层数：第1关 28 层，随关卡稳步递增至最高 90 层；每5关 Boss 塔额外 +6 层；每日挑战 50 层
+  // 100+ 关四段式渐进层数曲线（适配局前跳层/钻头/加速环/狂热，兼顾前期爽快与后期耐打）：
+  // - 第 1~5 关：28 -> 44 层（第5关 Boss 50层）
+  // - 第 6~20 关：48 -> 104 层（Boss 额外 +10 层）
+  // - 第 21~50 关：107 -> 165 层（Boss 额外 +15 层，最高 180 层）
+  // - 第 51~100+ 关：稳步爬坡至最高 220 层（Boss 最高 240 层）
   const isBoss = !isEndless && level % 5 === 0;
-  const totalLayers = isEndless
-    ? 120
-    : isDaily
-      ? 50
-      : Math.min(90, 24 + level * 4 + (isBoss ? 6 : 0));
+  let levelLayers: number;
+  if (level <= 5) {
+    levelLayers = 24 + level * 4 + (isBoss ? 6 : 0);
+  } else if (level <= 20) {
+    levelLayers = 24 + level * 4 + (isBoss ? 10 : 0);
+  } else if (level <= 50) {
+    levelLayers = 104 + (level - 20) * 2 + (isBoss ? 15 : 0);
+  } else {
+    levelLayers = Math.min(220, 164 + Math.floor((level - 50) * 1.15)) + (isBoss ? 20 : 0);
+  }
+
+  const totalLayers = isEndless ? 120 : isDaily ? 80 : levelLayers;
 
   const layers: TowerLayer[] = [];
 

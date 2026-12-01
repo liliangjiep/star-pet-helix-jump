@@ -81,7 +81,7 @@ test('无尽模式动态追加与每日挑战统一种子确定性校验', () =>
 
   const d1 = generateTowerLayers({ mode: 'daily', level: 1, consecutiveFails: 0 });
   const d2 = generateTowerLayers({ mode: 'daily', level: 1, consecutiveFails: 0 });
-  assert.equal(d1.length, 50);
+  assert.equal(d1.length, 80);
   assert.deepEqual(d1[5].slices, d2[5].slices, '每日挑战同日地图不一致');
 });
 

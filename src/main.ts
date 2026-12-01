@@ -152,20 +152,14 @@ ui = new GameUI(uiLayer, engine, progression, platform, {
   },
   onReviveByAd: async () => {
     if (!ENABLE_ADS) {
-      // 第一版无流量主模式：每日 3 次限免复活，用完后 100 金币强力复活
-      if (progression.consumeFreeRevive()) {
-        engine.reviveAndBlast();
-        sound.playPowerUp();
-        ui.showToast(`每日限免复活成功（剩余 ${progression.getFreeRevivesRemaining()}/3 次）`);
-        return;
-      }
+      // 第一版无流量主模式：不免费，直接消耗 100 金币强力复活
       if (progression.spendCoins(100)) {
         engine.reviveAndBlast();
         sound.playPowerUp();
         ui.showToast('已消耗 100 金币强力复活（炸穿下3层 + 无敌）');
         return;
       }
-      ui.showToast('今日免费复活已用完，且金币不足 100');
+      ui.showToast('金币不足 100，闯关或签到可获得金币');
       return;
     }
     const quota = progression.canWatchAd('revive');
@@ -181,13 +175,16 @@ ui = new GameUI(uiLayer, engine, progression, platform, {
     }
   },
   onReviveByShare: async () => {
+    const snap = engine.getSnapshot();
     const ok = await platform.shareToFriend({
-      title: '救命！我离通关就差最后几层，帮我点一下免费复活！'
+      title: `星际萌宠弹跳塔 · 我正在挑战第 ${snap.level} 关，一起来玩吧！`,
+      query: 'from=game_share'
     });
     if (ok) {
       progression.recordShareRevive();
       engine.reviveAndBlast();
       sound.playPowerUp();
+      ui.showToast('复活成功，已炸穿下方 3 层');
     }
   },
   onDeclineRevive: () => engine.declineRevive(),

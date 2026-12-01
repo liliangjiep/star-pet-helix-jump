@@ -347,12 +347,11 @@ export class GameUI {
   }
 
   private renderReviveModal(snap: GameSnapshot): string {
-    const freeLeft = this.progression.getFreeRevivesRemaining();
-    const reviveLabel = ENABLE_ADS
-      ? `${ICONS.video} 观看广告强力复活（炸穿下3层 + 无敌）`
-      : freeLeft > 0
-        ? `${ICONS.shield} 每日限免强力复活（剩 ${freeLeft}/3 次）`
-        : `${ICONS.coin} 消耗 100 金币强力复活（炸穿下3层）`;
+    const primaryBtns = ENABLE_ADS
+      ? `<button class="btn btn-reward" data-action="revive-ad">${ICONS.video} 观看广告强力复活（炸穿下3层 + 无敌）</button>
+         <button class="btn btn-primary compact" data-action="revive-share">${ICONS.share} 分享给好友继续挑战</button>`
+      : `<button class="btn btn-reward" data-action="revive-share">${ICONS.share} 分享给好友继续挑战（炸穿下3层）</button>
+         <button class="btn btn-primary compact" data-action="revive-ad">${ICONS.coin} 消耗 100 金币强力复活</button>`;
 
     return `
       <div class="modal-backdrop pointer-auto">
@@ -363,7 +362,7 @@ export class GameUI {
             ${snap.mode === 'endless' ? `当前得分 ${snap.score}，离打破纪录近在咫尺` : `仅剩 ${snap.remainingLayers} 层即可征服本关`}
           </div>
           <div style="display:flex;flex-direction:column;gap:10px;">
-            <button class="btn btn-reward" data-action="revive-ad">${reviveLabel}</button>
+            ${primaryBtns}
             <button class="btn btn-neutral" data-action="decline-revive">放弃复活，进入结算</button>
           </div>
         </div>

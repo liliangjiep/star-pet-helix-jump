@@ -67,6 +67,9 @@ export function createDefaultSave(): PlayerSaveData {
     lastWheelDate: '',
     shareReviveToday: 0,
     lastShareDate: '',
+    coinReviveToday: 0,
+    lastCoinReviveDate: '',
+    winStreak: 0,
     freeRevivesToday: 0,
     lastFreeReviveDate: '',
     favoriteRewardClaimed: false,
@@ -355,20 +358,69 @@ export class ProgressionManager {
     return true;
   }
 
-  /** 今日是否还能免费分享复活（每日限 2 次） */
-  public canShareReviveToday(): boolean {
-    if (this.data.lastShareDate !== getTodayString()) return true;
-    return this.data.shareReviveToday < 2;
-  }
-
-  public recordShareRevive(): void {
+  /** 今日剩余分享复活次数（每日硬上限 3 次，防刷屏骚扰好友） */
+  public getShareRevivesRemaining(): number {
     const today = getTodayString();
     if (this.data.lastShareDate !== today) {
       this.data.shareReviveToday = 0;
       this.data.lastShareDate = today;
     }
+    return Math.max(0, ECONOMY.DAILY_SHARE_REVIVE_LIMIT - this.data.shareReviveToday);
+  }
+
+  /** 今日是否还能分享复活（每日限 3 次） */
+  public canShareReviveToday(): boolean {
+    return this.getShareRevivesRemaining() > 0;
+  }
+
+  public recordShareRevive(): boolean {
+    if (!this.canShareReviveToday()) return false;
     this.data.shareReviveToday += 1;
     this.save();
+    return true;
+  }
+
+  /** 获取当日下一次金币复活的阶梯价格（300 -> 500 -> 800） */
+  public getNextCoinReviveCost(): number {
+    const today = getTodayString();
+    if (this.data.lastCoinReviveDate !== today) {
+      this.data.coinReviveToday = 0;
+      this.data.lastCoinReviveDate = today;
+    }
+    const idx = Math.min(ECONOMY.REVIVE_COIN_COSTS.length - 1, this.data.coinReviveToday);
+    return ECONOMY.REVIVE_COIN_COSTS[idx];
+  }
+
+  /** 消耗阶梯金币执行复活 */
+  public payCoinRevive(): { ok: boolean; cost: number } {
+    const cost = this.getNextCoinReviveCost();
+    if (this.data.coins < cost) return { ok: false, cost };
+    this.data.coins -= cost;
+    this.data.coinReviveToday += 1;
+    this.save();
+    return { ok: true, cost };
+  }
+
+  /** 连胜火焰金币加成（连胜 3/5/10 关分别提供 +20%/+40%/+80% 结算金币倍率） */
+  public getWinStreakCoinBonusRate(): number {
+    const s = this.data.winStreak ?? 0;
+    if (s >= 10) return 0.8;
+    if (s >= 5) return 0.4;
+    if (s >= 3) return 0.2;
+    return 0;
+  }
+
+  public incrementWinStreak(): number {
+    this.data.winStreak = (this.data.winStreak ?? 0) + 1;
+    this.save();
+    return this.data.winStreak;
+  }
+
+  public resetWinStreak(): void {
+    if ((this.data.winStreak ?? 0) > 0) {
+      this.data.winStreak = 0;
+      this.save();
+    }
   }
 
   /** 领取“添加到我的小程序”收藏激励 */

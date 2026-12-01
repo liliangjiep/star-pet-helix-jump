@@ -45,6 +45,10 @@ const engine = new HelixGameEngine(progression, {
       sound.playVictory();
       if (progression.data.settings.vibrateEnabled) platform.vibrateShort('medium');
       ui.showToast('金币狂欢层！爆发 +15 金币雨');
+    } else if (kind === 'treasureLocked') {
+      sound.playBounce();
+      renderer.addBounceSplatter(layerIndex, engine);
+      ui.showToast('神秘宝箱！需火球 3 连穿或破冰钻头砸开');
     } else {
       sound.playBounce();
       renderer.addBounceSplatter(layerIndex, engine);
@@ -60,6 +64,14 @@ const engine = new HelixGameEngine(progression, {
   onLayerShatter: (layer, smash) => {
     if (smash) sound.playSmash();
     renderer.shatterLayer(layer, smash);
+  },
+  onNearMiss: (bonusScore) => {
+    ui.showToast(`惊险擦边绝杀！额外 +${bonusScore} 分`);
+  },
+  onTreasureOpen: (coins, shards) => {
+    sound.playVictory();
+    if (progression.data.settings.vibrateEnabled) platform.vibrateShort('heavy');
+    ui.showToast(`砸开神秘宝箱！获得 +${coins} 金币 + ${shards} 星辉碎片`);
   },
   onShieldPickup: (layerIndex) => {
     sound.playPowerUp();
@@ -162,14 +174,15 @@ ui = new GameUI(uiLayer, engine, progression, platform, {
   },
   onReviveByAd: async () => {
     if (!ENABLE_ADS) {
-      // 第一版无流量主模式：不免费，消耗高价金币强力复活
-      if (progression.spendCoins(ECONOMY.REVIVE_COIN_COST)) {
+      // 第一版无流量主模式：不免费，当日阶梯金币价（300 -> 500 -> 800）强力复活
+      const res = progression.payCoinRevive();
+      if (res.ok) {
         engine.reviveAndBlast();
         sound.playPowerUp();
-        ui.showToast(`已消耗 ${ECONOMY.REVIVE_COIN_COST} 金币强力复活（炸穿下3层 + 无敌）`);
+        ui.showToast(`已消耗 ${res.cost} 金币强力复活（炸穿下3层 + 无敌）`);
         return;
       }
-      ui.showToast(`金币不足 ${ECONOMY.REVIVE_COIN_COST}，闯关或签到可获得金币`);
+      ui.showToast(`金币不足 ${res.cost}，闯关或签到可获得金币`);
       return;
     }
     const quota = progression.canWatchAd('revive');
@@ -185,16 +198,19 @@ ui = new GameUI(uiLayer, engine, progression, platform, {
     }
   },
   onReviveByShare: async () => {
+    if (!progression.canShareReviveToday()) {
+      ui.showToast('今日分享复活次数已用完（每日限 3 次），可使用金币继续');
+      return;
+    }
     const snap = engine.getSnapshot();
     const ok = await platform.shareToFriend({
       title: `星际萌宠弹跳塔 · 我正在挑战第 ${snap.level} 关，一起来玩吧！`,
       query: 'from=game_share'
     });
-    if (ok) {
-      progression.recordShareRevive();
+    if (ok && progression.recordShareRevive()) {
       engine.reviveAndBlast();
       sound.playPowerUp();
-      ui.showToast('复活成功，已炸穿下方 3 层');
+      ui.showToast(`复活成功，已炸穿下方 3 层（今日剩 ${progression.getShareRevivesRemaining()}/3 次）`);
     }
   },
   onDeclineRevive: () => engine.declineRevive(),

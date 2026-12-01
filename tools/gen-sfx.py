@@ -77,5 +77,10 @@ write_wav("victory.wav", gen_chord([523.25, 659.25, 783.99, 1046.5, 1318.5], 0.2
 # 7. 失误提示音
 write_wav("fail.wav", gen_sweep(0.26, 230, 88, 0.75, "saw"))
 
+# 8. 7 阶连击升调音阶（C5 大调 Do-Re-Mi-Fa-So-La-Si-C6，连穿越久音调越亢奋！）
+COMBO_NOTES = [523.25, 587.33, 659.25, 698.46, 783.99, 880.00, 1046.50]
+for idx, base_f in enumerate(COMBO_NOTES, start=1):
+    write_wav(f"pass_{idx}.wav", gen_sweep(0.11, base_f, base_f * 1.28, 0.72, "sine"))
+
 total_kb = sum(f.stat().st_size for f in OUT_DIR.glob("*.wav")) / 1024.0
-print(f"✅ 已生成 7 个微信真机原生 WAV 音效至 {OUT_DIR}（总计 {total_kb:.1f} KB）")
+print(f"✅ 已生成 14 个微信真机原生 WAV 音效（含 7 阶连击升调）至 {OUT_DIR}（总计 {total_kb:.1f} KB）")

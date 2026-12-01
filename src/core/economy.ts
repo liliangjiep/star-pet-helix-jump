@@ -7,7 +7,11 @@ import { ActiveItemType, DailyTaskKey, PreRunBuffType, TrailEffectId } from './t
 export const ECONOMY = {
   /** 新号初始金币（不足以直接金币复活，引导前几局熟悉玩法或转发复活） */
   INITIAL_COINS: 100,
-  /** 强力复活金币价（相当于 4-5 局产出，凸显转发复活高价值） */
+  /** 每日分享复活硬上限（防刷屏骚扰好友与平台风控） */
+  DAILY_SHARE_REVIVE_LIMIT: 3,
+  /** 强力复活金币阶梯价（当日第1/2/3+次分别为 300 / 500 / 800，凸显转发复活超高性价比） */
+  REVIVE_COIN_COSTS: [300, 500, 800] as readonly number[],
+  /** 强力复活基础金币价（兼容引用） */
   REVIVE_COIN_COST: 300,
   /** 幸运转盘免费次数用完后的金币续抽价（高于单次中奖期望，杜绝印钞机） */
   WHEEL_SPIN_COIN_COST: 200,

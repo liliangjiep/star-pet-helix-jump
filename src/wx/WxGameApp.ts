@@ -58,6 +58,39 @@ interface BurstParticle {
   maxLife: number;
 }
 
+interface ShatterShard {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  w: number;
+  h: number;
+  angle: number;
+  vAngle: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+interface PawSplatter {
+  layerIndex: number;
+  localAngle: number;
+  color: string;
+}
+
+interface ConfettiPiece {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  w: number;
+  h: number;
+  angle: number;
+  vAngle: number;
+  color: string;
+  life: number;
+}
+
 type WxModal = null | 'themes' | 'skins' | 'trails' | 'blindbox' | 'tasks' | 'signin' | 'wheel' | 'monument' | 'rank';
 
 const TWO_PI = Math.PI * 2;
@@ -87,6 +120,13 @@ export class WxGameApp {
   private lastBlindBoxSummary = '单抽 300 币 · 十连 2700 币保底 SR/SSR';
   private hitButtons: HitButton[] = [];
   private particles: BurstParticle[] = [];
+  private shards: ShatterShard[] = [];
+  private pawSplatters: PawSplatter[] = [];
+  private confetti: ConfettiPiece[] = [];
+  private bannerText = '';
+  private bannerColor: string = EFFECT_TOKENS.smashBurst;
+  private bannerLife = 0;
+  private victoryCelebrateTimer = 0;
   private landingGlowLife = 0;
   private toastText = '';
   private toastTimer = 0;
@@ -129,6 +169,9 @@ export class WxGameApp {
     // 监听微信系统内存警告：立即清空临时粒子池并主动触发 GC，避免被系统回收
     wx.onMemoryWarning?.(() => {
       this.particles.length = 0;
+      this.shards.length = 0;
+      this.confetti.length = 0;
+      this.pawSplatters.length = 0;
       this.cachedBgGrad = null;
       this.cachedPillarGrad = null;
       this.cachedGradKey = '';
@@ -136,7 +179,7 @@ export class WxGameApp {
     });
 
     this.engine = new HelixGameEngine(this.progression, {
-      onBounce: (kind) => {
+      onBounce: (kind, layerIndex) => {
         this.landingGlowLife = 0.28;
         if (kind === 'spring') {
           this.sound.play('spring');
@@ -161,26 +204,50 @@ export class WxGameApp {
           this.sound.play('victory');
           this.vibrate('medium');
           this.spawnBurst(this.width / 2, this.worldYToScreenY(this.engine.ballY - 0.3), EFFECT_TOKENS.coinBase, 14);
-          this.showToast('金币狂欢层！爆发 +15 金币雨');
+          this.showBanner('金币狂欢 +15币!', EFFECT_TOKENS.coinBase);
+        } else if (kind === 'treasureLocked') {
+          this.sound.play('bounce');
+          this.addPawSplatter(layerIndex);
+          this.showToast('神秘宝箱！需火球 3 连穿或破冰钻头砸开');
         } else {
           this.sound.play('bounce');
+          this.addPawSplatter(layerIndex);
           this.spawnBurst(this.width / 2, this.worldYToScreenY(this.engine.ballY - 0.3), this.getTrailBurstColor(), 5);
         }
       },
-      onLayerPass: (_layer, _combo, isFireball, isFever) => {
-        this.sound.play('pass');
+      onLayerPass: (_layer, combo, isFireball, isFever) => {
+        this.sound.playPassCombo(combo);
         this.vibrate(isFever || isFireball ? 'medium' : 'light');
+        if (combo >= 8) {
+          this.showBanner(`x${combo} 封神连穿!`, EFFECT_TOKENS.feverHalo);
+        } else if (combo >= 5) {
+          this.showBanner(`x${combo} 绝杀连击!`, EFFECT_TOKENS.fireballHalo);
+        } else if (combo === 3) {
+          this.showBanner('x3 火球破板!', EFFECT_TOKENS.smashBurst);
+        }
       },
       onLayerShatter: (layer, smash) => {
         if (smash) this.sound.play('smash');
         const sy = this.worldYToScreenY(layer.y);
+        this.spawnShatterShards(sy, smash);
         this.spawnBurst(
           this.width / 2,
           sy,
-          smash ? EFFECT_TOKENS.smashBurst : this.derived.fxAccent,
+          smash ? EFFECT_TOKENS.smashBurst : this.getTrailBurstColor(),
           smash ? 14 : 8
         );
         if (smash) this.shakeTime = 0.14;
+      },
+      onNearMiss: (bonusScore) => {
+        this.showBanner(`惊险擦边 +${bonusScore}!`, EFFECT_TOKENS.boostBase);
+        this.vibrate('light');
+      },
+      onTreasureOpen: (coins, shards) => {
+        this.sound.play('victory');
+        this.vibrate('heavy');
+        this.shakeTime = 0.16;
+        this.spawnBurst(this.width / 2, this.height * 0.4, EFFECT_TOKENS.awakenHalo, 18);
+        this.showBanner(`宝箱开启 +${coins}币 +${shards}碎片!`, EFFECT_TOKENS.awakenHalo);
       },
       onShieldPickup: () => {
         this.sound.play('powerup');
@@ -198,6 +265,9 @@ export class WxGameApp {
       },
       onVictory: (snap) => {
         this.sound.play('victory');
+        this.victoryCelebrateTimer = 1.1;
+        this.spawnVictoryConfetti();
+        this.showBanner('完美通关!', EFFECT_TOKENS.finishBase);
         this.platform.submitScoreToLeaderboard(snap.score, this.progression.data.currentLevel);
       },
       onGameOver: (snap) => {
@@ -333,6 +403,10 @@ export class WxGameApp {
       this.selectedBuffs.clear();
     }
     this.activeModal = null;
+    this.pawSplatters.length = 0;
+    this.shards.length = 0;
+    this.confetti.length = 0;
+    this.victoryCelebrateTimer = 0;
     this.derived = deriveThemeTokens(this.progression.data.selectedThemeId);
     this.engine.startRun({ mode, preRunBuffs: buffList });
     this.cameraY = this.engine.ballY + 2.2;
@@ -365,6 +439,12 @@ export class WxGameApp {
     if (this.shakeTime > 0) {
       this.shakeTime = Math.max(0, this.shakeTime - dt);
     }
+    if (this.bannerLife > 0) {
+      this.bannerLife = Math.max(0, this.bannerLife - dt);
+    }
+    if (this.victoryCelebrateTimer > 0) {
+      this.victoryCelebrateTimer = Math.max(0, this.victoryCelebrateTimer - dt);
+    }
 
     if (this.engine.getStatus() === 'menu') {
       this.engine.towerRotation = (this.engine.towerRotation + 0.32 * dt) % TWO_PI;
@@ -384,6 +464,95 @@ export class WxGameApp {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       if (p.life <= 0) this.particles.splice(i, 1);
+    }
+
+    for (let i = this.shards.length - 1; i >= 0; i--) {
+      const sh = this.shards[i];
+      sh.life -= dt;
+      sh.vy += 680 * dt;
+      sh.x += sh.vx * dt;
+      sh.y += sh.vy * dt;
+      sh.angle += sh.vAngle * dt;
+      if (sh.life <= 0) this.shards.splice(i, 1);
+    }
+
+    for (let i = this.confetti.length - 1; i >= 0; i--) {
+      const c = this.confetti[i];
+      c.life -= dt;
+      c.vy += 260 * dt;
+      c.x += c.vx * dt;
+      c.y += c.vy * dt;
+      c.angle += c.vAngle * dt;
+      if (c.life <= 0) this.confetti.splice(i, 1);
+    }
+  }
+
+  private showBanner(text: string, color: string): void {
+    this.bannerText = text;
+    this.bannerColor = color;
+    this.bannerLife = 0.85;
+  }
+
+  private addPawSplatter(layerIndex: number): void {
+    const layer = this.engine.layers[layerIndex];
+    if (!layer) return;
+    const localAngle = ((Math.PI * 0.5 + this.engine.towerRotation + layer.spinOffset) % TWO_PI + TWO_PI) % TWO_PI;
+    const sameLayer = this.pawSplatters.filter((p) => p.layerIndex === layerIndex);
+    if (sameLayer.length >= 4) {
+      const idx = this.pawSplatters.findIndex((p) => p.layerIndex === layerIndex);
+      if (idx >= 0) this.pawSplatters.splice(idx, 1);
+    }
+    if (this.pawSplatters.length >= 32) {
+      this.pawSplatters.shift();
+    }
+    this.pawSplatters.push({ layerIndex, localAngle, color: this.getTrailBurstColor() });
+  }
+
+  private spawnShatterShards(screenY: number, smash: boolean): void {
+    const MAX_SHARDS = 48;
+    const count = smash ? 6 : 4;
+    const cx = this.width / 2;
+    for (let i = 0; i < count; i++) {
+      if (this.shards.length >= MAX_SHARDS) this.shards.shift();
+      const side = i % 2 === 0 ? -1 : 1;
+      const spread = 0.35 + Math.random() * 0.9;
+      this.shards.push({
+        x: cx + side * (45 + Math.random() * 55),
+        y: screenY + (Math.random() - 0.5) * 14,
+        vx: side * (120 + Math.random() * 190) * spread,
+        vy: -(80 + Math.random() * 140),
+        w: 22 + Math.random() * 18,
+        h: 10 + Math.random() * 8,
+        angle: Math.random() * TWO_PI,
+        vAngle: side * (4 + Math.random() * 6),
+        color: smash ? EFFECT_TOKENS.smashBurst : this.derived.diskAlbedo,
+        life: 0.55,
+        maxLife: 0.55
+      });
+    }
+  }
+
+  private spawnVictoryConfetti(): void {
+    const palette = [
+      EFFECT_TOKENS.awakenHalo,
+      EFFECT_TOKENS.boostBase,
+      EFFECT_TOKENS.trailSakura,
+      EFFECT_TOKENS.finishBase,
+      EFFECT_TOKENS.fireballHalo
+    ];
+    for (let i = 0; i < 42; i++) {
+      this.confetti.push({
+        x: Math.random() * this.width,
+        y: -10 - Math.random() * 120,
+        vx: (Math.random() - 0.5) * 120,
+        vy: 90 + Math.random() * 180,
+        w: 7 + Math.random() * 6,
+        h: 4 + Math.random() * 4,
+        angle: Math.random() * TWO_PI,
+        vAngle: (Math.random() - 0.5) * 10,
+        color: palette[i % palette.length],
+        life: 1.5
+      });
     }
   }
 
@@ -453,7 +622,17 @@ export class WxGameApp {
     // 2. 绘制 3D 透视螺旋塔（先远后近深度排序）
     this.renderTower3D(ctx);
 
-    // 3. 绘制粒子特效
+    // 3. 绘制粒子特效、扇区物理飞片与通关彩带雨
+    for (const sh of this.shards) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, sh.life / sh.maxLife);
+      ctx.translate(sh.x, sh.y);
+      ctx.rotate(sh.angle);
+      ctx.fillStyle = sh.color;
+      ctx.fillRect(-sh.w / 2, -sh.h / 2, sh.w, sh.h);
+      ctx.restore();
+    }
+
     for (const p of this.particles) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
@@ -461,6 +640,34 @@ export class WxGameApp {
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.size, 0, TWO_PI);
       ctx.fill();
+      ctx.restore();
+    }
+
+    for (const c of this.confetti) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, c.life);
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.angle);
+      ctx.fillStyle = c.color;
+      ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
+      ctx.restore();
+    }
+
+    // 居中弹性连击 / 擦边绝杀 / 宝箱开启大字浮窗
+    if (this.bannerLife > 0 && this.bannerText) {
+      const p = 1 - this.bannerLife / 0.85;
+      const scale = p < 0.2 ? 0.7 + (p / 0.2) * 0.45 : 1.15 - (p - 0.2) * 0.2;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, this.bannerLife * 2.2);
+      ctx.translate(this.width / 2, this.height * 0.29 - p * 26);
+      ctx.scale(scale, scale);
+      ctx.textAlign = 'center';
+      ctx.font = `bold 24px ${VISUAL_CONSTANTS.fontFamily}`;
+      ctx.strokeStyle = SURFACE_TOKENS.bgVoid;
+      ctx.lineWidth = 4;
+      ctx.strokeText(this.bannerText, 0, 0);
+      ctx.fillStyle = this.bannerColor;
+      ctx.fillText(this.bannerText, 0, 0);
       ctx.restore();
     }
 
@@ -476,7 +683,7 @@ export class WxGameApp {
       this.renderPauseModal(ctx);
     } else if (snap.status === 'revive') {
       this.renderReviveModal(ctx);
-    } else if (snap.status === 'victory' || snap.status === 'gameover') {
+    } else if ((snap.status === 'victory' && this.victoryCelebrateTimer <= 0) || snap.status === 'gameover') {
       this.renderResultModal(ctx);
     }
 
@@ -683,6 +890,31 @@ export class WxGameApp {
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
+
+    // Pass 4（前半圈顶面）：绘制随圆盘旋转的萌宠猫爪肉垫留痕（Paw Splatter）
+    if (half === 'front' && this.pawSplatters.length > 0) {
+      const midRx = (innerRx + outerRx) * 0.52;
+      const midRy = (innerRy + outerRy) * 0.52;
+      for (const sp of this.pawSplatters) {
+        if (sp.layerIndex !== layer.index) continue;
+        const a = (((sp.localAngle - rot) % TWO_PI) + TWO_PI) % TWO_PI;
+        if (a <= 0.08 || a >= Math.PI - 0.08) continue;
+        const px = cx + Math.cos(a) * midRx;
+        const py = cy + Math.sin(a) * midRy;
+        ctx.save();
+        ctx.globalAlpha = 0.52;
+        ctx.fillStyle = sp.color;
+        ctx.beginPath();
+        ctx.ellipse(px, py + 2, 7, 3.6, 0, 0, TWO_PI);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(px - 6, py - 2.5, 2.4, 1.5, 0, 0, TWO_PI);
+        ctx.ellipse(px, py - 4, 2.6, 1.6, 0, 0, TWO_PI);
+        ctx.ellipse(px + 6, py - 2.5, 2.4, 1.5, 0, 0, TWO_PI);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
   }
 
   /** 绘制缺口两端的径向剖面侧壁 */
@@ -718,6 +950,7 @@ export class WxGameApp {
     if (slice.kind === 'fragile') return EFFECT_TOKENS.fragileBase;
     if (slice.kind === 'coin') return EFFECT_TOKENS.coinBase;
     if (slice.kind === 'boost') return EFFECT_TOKENS.boostBase;
+    if (slice.kind === 'treasure') return EFFECT_TOKENS.treasureBase;
     if (slice.kind === 'finish') return EFFECT_TOKENS.finishBase;
     return this.derived.diskAlbedo;
   }
@@ -1097,49 +1330,62 @@ export class WxGameApp {
 
   private renderReviveModal(ctx: CanvasRenderingContext2D): void {
     const snap = this.engine.getSnapshot();
-    const { x, y, w } = this.drawModalFrame(ctx, '距离通关仅差一步', 302, false);
+    const shareLeft = this.progression.getShareRevivesRemaining();
+    const coinCost = this.progression.getNextCoinReviveCost();
+    const streak = this.progression.data.winStreak ?? 0;
+    const { x, y, w } = this.drawModalFrame(ctx, '距离通关仅差一步', 310, false);
     ctx.textAlign = 'center';
-    ctx.fillStyle = SURFACE_TOKENS.textMuted;
+    ctx.fillStyle = streak >= 3 ? ICON_TOKENS.trophyGold : SURFACE_TOKENS.textMuted;
     ctx.font = `400 13px ${VISUAL_CONSTANTS.fontFamily}`;
-    ctx.fillText(
-      snap.mode === 'endless' ? `当前得分 ${snap.score}` : `仅剩 ${snap.remainingLayers} 层即可通关`,
-      this.width / 2,
-      y + 70
-    );
+    const subText =
+      streak >= 3
+        ? `当前 ${streak} 连胜火焰中！复活可保住连胜加成`
+        : snap.mode === 'endless'
+          ? `当前得分 ${snap.score}`
+          : `仅剩 ${snap.remainingLayers} 层即可通关`;
+    ctx.fillText(subText, this.width / 2, y + 70);
 
-    // 1. 转发好友复活（使用纯中性合规文案，避免命中微信诱导分享风控词）
-    this.drawButton(ctx, x + 20, y + 92, w - 40, 46, '分享给好友继续挑战', 'reward', () => {
+    // 1. 转发好友复活（每日限 3 次，性价比最高，纯中性合规文案）
+    const shareLabel =
+      shareLeft > 0
+        ? `分享给好友继续挑战（今日剩 ${shareLeft}/3 次）`
+        : '今日分享复活已达上限 (3/3)';
+    this.drawButton(ctx, x + 20, y + 92, w - 40, 46, shareLabel, shareLeft > 0 ? 'reward' : 'neutral', () => {
+      if (shareLeft <= 0) {
+        this.showToast('今日分享复活次数已用完，可使用金币继续');
+        return;
+      }
       this.platform
         .shareToFriend({
           title: `星际萌宠弹跳塔 · 我正在挑战第 ${snap.level} 关，一起来玩吧！`,
           query: 'from=game_share'
         })
         .then((ok) => {
-          if (ok && this.engine.getStatus() === 'revive') {
-            this.progression.recordShareRevive();
+          if (ok && this.engine.getStatus() === 'revive' && this.progression.recordShareRevive()) {
             this.engine.reviveAndBlast();
             this.sound.play('powerup');
-            this.showToast('复活成功，已炸穿下方 3 层');
+            this.showToast(`复活成功，已炸穿下方 3 层（今日剩 ${this.progression.getShareRevivesRemaining()}/3 次）`);
           }
         });
     });
 
-    // 2. 金币复活（非唯一路径，消耗高价金币）
+    // 2. 金币复活（常驻合规备选，当日阶梯价 300 -> 500 -> 800）
     this.drawButton(
       ctx,
       x + 20,
       y + 150,
       w - 40,
       44,
-      `消耗 ${ECONOMY.REVIVE_COIN_COST} 金币强力复活`,
+      `消耗 ${coinCost} 金币强力复活`,
       'primary',
       () => {
-        if (this.progression.spendCoins(ECONOMY.REVIVE_COIN_COST)) {
+        const res = this.progression.payCoinRevive();
+        if (res.ok) {
           this.engine.reviveAndBlast();
           this.sound.play('powerup');
-          this.showToast(`已消耗 ${ECONOMY.REVIVE_COIN_COST} 金币强力复活`);
+          this.showToast(`已消耗 ${res.cost} 金币强力复活`);
         } else {
-          this.showToast(`金币不足 ${ECONOMY.REVIVE_COIN_COST}，闯关或签到可获得金币`);
+          this.showToast(`金币不足 ${res.cost}，闯关或签到可获得金币`);
         }
       }
     );

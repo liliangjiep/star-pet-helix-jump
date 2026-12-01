@@ -331,4 +331,39 @@ test('满血长线系统：星际盲盒十连、萌宠升星觉醒、特效购�
   assert.equal(prog.claimDailyTask('use_item_1').ok, false, '每日任务奖励不可重复领取');
 });
 
+// 11. 复活双轨梯度（每日3次分享上限 + 300/500/800金币阶梯价）与连胜火焰倍率校验
+test('复活双轨梯度：每日3次分享硬上限、金币复活300/500/800阶梯价与连胜火焰倍率', () => {
+  const plat = new MockPlatform();
+  const prog = new ProgressionManager(plat);
+
+  // 分享复活每日限 3 次
+  assert.equal(prog.getShareRevivesRemaining(), 3);
+  assert.equal(prog.recordShareRevive(), true);
+  assert.equal(prog.recordShareRevive(), true);
+  assert.equal(prog.recordShareRevive(), true);
+  assert.equal(prog.getShareRevivesRemaining(), 0);
+  assert.equal(prog.recordShareRevive(), false, '第4次分享复活必须拦截');
+
+  // 金币复活当日阶梯价 300 -> 500 -> 800
+  prog.data.coins = 2000;
+  assert.equal(prog.getNextCoinReviveCost(), 300);
+  assert.equal(prog.payCoinRevive().cost, 300);
+  assert.equal(prog.getNextCoinReviveCost(), 500);
+  assert.equal(prog.payCoinRevive().cost, 500);
+  assert.equal(prog.getNextCoinReviveCost(), 800);
+  assert.equal(prog.payCoinRevive().cost, 800);
+  assert.equal(prog.data.coins, 400);
+
+  // 连胜火焰倍率 3/5/10 关
+  assert.equal(prog.getWinStreakCoinBonusRate(), 0);
+  for (let i = 0; i < 3; i++) prog.incrementWinStreak();
+  assert.equal(prog.getWinStreakCoinBonusRate(), 0.2);
+  for (let i = 0; i < 2; i++) prog.incrementWinStreak();
+  assert.equal(prog.getWinStreakCoinBonusRate(), 0.4);
+  for (let i = 0; i < 5; i++) prog.incrementWinStreak();
+  assert.equal(prog.getWinStreakCoinBonusRate(), 0.8);
+  prog.resetWinStreak();
+  assert.equal(prog.getWinStreakCoinBonusRate(), 0);
+});
+
 console.log(`\n🎉 全量回归测试通过：${passedTests}/${passedTests} 项全部绿灯！`);

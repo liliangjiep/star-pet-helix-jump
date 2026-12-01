@@ -12,8 +12,8 @@ export type GameStatus =
   | 'victory'
   | 'gameover';
 
-/** 扇区材质与功能类型：普通安全、危险障碍、高跳弹簧、裂纹易碎冰板（踩2次碎）、金币狂欢板、加速传送环、终点 */
-export type SliceKind = 'safe' | 'danger' | 'spring' | 'fragile' | 'coin' | 'boost' | 'finish';
+/** 扇区材质与功能类型：普通安全、危险障碍、高跳弹簧、裂纹易碎冰板（踩2次碎）、金币狂欢板、加速传送环、神秘宝箱板、终点 */
+export type SliceKind = 'safe' | 'danger' | 'spring' | 'fragile' | 'coin' | 'boost' | 'treasure' | 'finish';
 
 /** 局内主动道具类型 */
 export type ActiveItemType = 'freeze' | 'drill' | 'shield';
@@ -73,6 +73,8 @@ export interface TowerLayer {
   isCoinFeverLayer?: boolean;
   /** 是否为加速传送环层（穿过或踩中直接向下冲刺 3 层 + 狂热充能 +40%） */
   isBoostRingLayer?: boolean;
+  /** 是否包含神秘宝箱扇区（仅火球/破冰钻头可砸开，爆 +80 金币与 +10 星辉碎片） */
+  isTreasureLayer?: boolean;
   /** 是否包含护盾悬浮道具及角度 */
   hasShieldPickup: boolean;
   shieldAngle: number;
@@ -213,9 +215,14 @@ export interface PlayerSaveData {
   /** 今日幸运转盘已抽次数 */
   wheelSpinsToday: number;
   lastWheelDate: string;
-  /** 今日分享复活已用次数 */
+  /** 今日分享复活已用次数（每日限 3 次） */
   shareReviveToday: number;
   lastShareDate: string;
+  /** 今日金币复活已用次数（用于阶梯涨价 300 -> 500 -> 800） */
+  coinReviveToday: number;
+  lastCoinReviveDate: string;
+  /** 当前连续通关连胜数（3/5/10连胜提供 +20%/+40%/+80% 结算金币倍率） */
+  winStreak: number;
   /** 第一版无广告模式：今日免费复活已用次数（每日限 3 次） */
   freeRevivesToday: number;
   lastFreeReviveDate: string;

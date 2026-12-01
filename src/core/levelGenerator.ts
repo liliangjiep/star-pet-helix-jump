@@ -167,9 +167,9 @@ function buildSingleLayer(params: BuildLayerParams): TowerLayer {
   // 每层划分 12 个等分扇区（每块 30 度）
   const SEGMENTS = 12;
   const segArc = TWO_PI / SEGMENTS;
-  const slots: Array<'empty' | 'safe' | 'danger' | 'spring' | 'fragile' | 'coin' | 'boost'> = new Array(SEGMENTS).fill(
-    'safe'
-  );
+  const slots: Array<'empty' | 'safe' | 'danger' | 'spring' | 'fragile' | 'coin' | 'boost' | 'treasure'> = new Array(
+    SEGMENTS
+  ).fill('safe');
 
   // 第 0 层：安全起步层，小球初始位于 90°（3号位）安全踏板弹跳，缺口开在 6~8 号位（一眼可见）
   if (isFirst) {
@@ -317,6 +317,19 @@ function buildSingleLayer(params: BuildLayerParams): TowerLayer {
     }
   }
 
+  // 【趣味新机关 6：神秘宝箱层】（第2关起每14层或7%概率出现：仅火球/破冰钻头可砸开爆80金币+10星辉碎片！）
+  let isTreasureLayer = false;
+  if (level >= 2 && !isCoinFeverLayer && !isBoostRingLayer && !isNarrowCorridor && index >= 7 && (index % 14 === 9 || rand() < 0.065)) {
+    const safeIndices = slots
+      .map((s, i) => (s === 'safe' ? i : -1))
+      .filter((i) => i >= 0);
+    if (safeIndices.length >= 2) {
+      const pick = safeIndices[Math.floor(rand() * safeIndices.length)];
+      slots[pick] = 'treasure';
+      isTreasureLayer = true;
+    }
+  }
+
   // 动态旋转 + 【好玩新机制 3：变速反转机关层（每2.6秒突然反转方向！）】
   let spinSpeed = 0;
   let isReverseSpin = false;
@@ -359,6 +372,7 @@ function buildSingleLayer(params: BuildLayerParams): TowerLayer {
     isNarrowCorridor,
     isCoinFeverLayer,
     isBoostRingLayer,
+    isTreasureLayer,
     hasShieldPickup,
     shieldAngle,
     shieldCollected: false,
@@ -368,7 +382,7 @@ function buildSingleLayer(params: BuildLayerParams): TowerLayer {
 
 /** 将相邻同类型扇区合并为连续圆弧，减少渲染 DrawCall 与网格数 */
 function compressSlotsToSlices(
-  slots: Array<'empty' | 'safe' | 'danger' | 'spring' | 'fragile' | 'coin' | 'boost'>,
+  slots: Array<'empty' | 'safe' | 'danger' | 'spring' | 'fragile' | 'coin' | 'boost' | 'treasure'>,
   segArc: number
 ): PlatformSlice[] {
   const slices: PlatformSlice[] = [];

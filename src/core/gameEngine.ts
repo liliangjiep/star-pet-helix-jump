@@ -25,11 +25,13 @@ const EDGE_FORGIVENESS = 0.08;
 
 export interface EngineCallbacks {
   onBounce?: (
-    kind: 'safe' | 'spring' | 'shieldBreak' | 'fragileCrack' | 'boostRing' | 'coinFever',
+    kind: 'safe' | 'spring' | 'shieldBreak' | 'fragileCrack' | 'boostRing' | 'coinFever' | 'treasureLocked',
     layerIndex: number
   ) => void;
   onLayerPass?: (layer: TowerLayer, combo: number, isFireball: boolean, isFever: boolean) => void;
   onLayerShatter?: (layer: TowerLayer, smash: boolean) => void;
+  onNearMiss?: (bonusScore: number) => void;
+  onTreasureOpen?: (coins: number, shards: number) => void;
   onShieldPickup?: (layerIndex: number) => void;
   onFeverStart?: () => void;
   onItemUsed?: (item: ActiveItemType) => void;
@@ -479,6 +481,17 @@ export class HelixGameEngine {
           return;
         }
 
+        // 5.8 神秘宝箱板：普通弹跳仅提示需火球/破冰钻头砸开（火球/狂热状态下已在前面步骤 3 直接砸穿并爆大奖！）
+        if (hitSlice.kind === 'treasure') {
+          this.ballY = surfaceY;
+          this.ballVy = this.bounceVelocity;
+          this.squashFactor = 0.68;
+          this.combo = 0;
+          this.callbacks.onBounce?.('treasureLocked', layer.index);
+          this.emitState();
+          return;
+        }
+
         // 6. 普通安全踏板：弹跳
         this.ballY = surfaceY;
         this.ballVy = this.bounceVelocity;
@@ -520,6 +533,36 @@ export class HelixGameEngine {
       Math.max(1, Math.round((smash ? 2 : 1) * coinRate)) + (layer.isCoinFeverLayer ? 12 : 0);
     this.coinsEarnedThisRun += coinGain;
 
+    // 神秘宝箱层被火球或狂热/破冰钻头砸穿：直接爆 +80 金币 + 10 星辉碎片！
+    if (smash && layer.isTreasureLayer) {
+      this.coinsEarnedThisRun += 80;
+      this.progression.data.starShards += 10;
+      this.progression.save();
+      this.callbacks.onTreasureOpen?.(80, 10);
+    }
+
+    // 擦边绝杀（Near Miss）：从红色危险区边缘 16° 内擦肩穿过缺口触发额外加分与微顿帧！
+    if (!smash) {
+      const ballA = this.getBallAngleOnLayer(layer);
+      let isNearDanger = false;
+      for (const s of layer.slices) {
+        if (!s.isHazard) continue;
+        const a0 = ((s.startAngle % TWO_PI) + TWO_PI) % TWO_PI;
+        const a1 = ((s.startAngle + s.arcAngle) % TWO_PI + TWO_PI) % TWO_PI;
+        const d0 = Math.min(Math.abs(ballA - a0), TWO_PI - Math.abs(ballA - a0));
+        const d1 = Math.min(Math.abs(ballA - a1), TWO_PI - Math.abs(ballA - a1));
+        if (d0 < 0.28 || d1 < 0.28) {
+          isNearDanger = true;
+          break;
+        }
+      }
+      if (isNearDanger) {
+        this.score += 50;
+        this.hitStopTimer = Math.max(this.hitStopTimer, 0.045);
+        this.callbacks.onNearMiss?.(50);
+      }
+    }
+
     if (smash && (isFireball || isFever)) {
       this.progression.recordDailyTask('fireball_2', 1);
     }
@@ -554,7 +597,9 @@ export class HelixGameEngine {
 
     const baseCoins = 25 + Math.min(60, this.level * 3);
     const baseStardust = this.mode === 'daily' ? 35 : 14 + Math.min(20, Math.floor(this.level / 2));
-    this.coinsEarnedThisRun += baseCoins;
+    this.progression.incrementWinStreak();
+    const streakBonus = 1 + this.progression.getWinStreakCoinBonusRate();
+    this.coinsEarnedThisRun = Math.round((this.coinsEarnedThisRun + baseCoins) * streakBonus);
     this.stardustEarnedThisRun += baseStardust;
 
     this.progression.data.coins += this.coinsEarnedThisRun;
@@ -580,6 +625,7 @@ export class HelixGameEngine {
 
   private finishAsGameOver(): void {
     this.status = 'gameover';
+    this.progression.resetWinStreak();
     if (this.mode === 'level') {
       this.consecutiveFailsOnLevel += 1;
     }

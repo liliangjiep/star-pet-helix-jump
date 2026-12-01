@@ -18,6 +18,8 @@ export const EFFECT_TOKENS = {
   coinEmissive: '#713F12',
   boostBase: '#06B6D4',
   boostEmissive: '#164E63',
+  treasureBase: '#D97706',
+  treasureEmissive: '#92400E',
   finishBase: '#10B981',
   finishEmissive: '#065F46',
 

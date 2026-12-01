@@ -388,11 +388,25 @@ export class GameUI {
   }
 
   private renderReviveModal(snap: GameSnapshot): string {
+    const shareLeft = this.progression.getShareRevivesRemaining();
+    const coinCost = this.progression.getNextCoinReviveCost();
+    const streak = this.progression.data.winStreak ?? 0;
+    const shareBtn =
+      shareLeft > 0
+        ? `<button class="btn btn-reward" data-action="revive-share">${ICONS.share} 分享给好友继续挑战（今日剩 ${shareLeft}/3 次）</button>`
+        : `<button class="btn btn-neutral" disabled>${ICONS.share} 今日分享复活已达上限 (3/3)</button>`;
     const primaryBtns = ENABLE_ADS
       ? `<button class="btn btn-reward" data-action="revive-ad">${ICONS.video} 观看广告强力复活（炸穿下3层 + 无敌）</button>
-         <button class="btn btn-primary compact" data-action="revive-share">${ICONS.share} 分享给好友继续挑战</button>`
-      : `<button class="btn btn-reward" data-action="revive-share">${ICONS.share} 分享给好友继续挑战（炸穿下3层）</button>
-         <button class="btn btn-primary compact" data-action="revive-ad">${ICONS.coin} 消耗 ${ECONOMY.REVIVE_COIN_COST} 金币强力复活</button>`;
+         ${shareBtn}`
+      : `${shareBtn}
+         <button class="btn btn-primary compact" data-action="revive-ad">${ICONS.coin} 消耗 ${coinCost} 金币强力复活</button>`;
+
+    const subDesc =
+      streak >= 3
+        ? `当前 ${streak} 连胜火焰中！复活即可保住连胜金币加成`
+        : snap.mode === 'endless'
+          ? `当前得分 ${snap.score}，离打破纪录近在咫尺`
+          : `仅剩 ${snap.remainingLayers} 层即可征服本关`;
 
     return `
       <div class="modal-backdrop pointer-auto">
@@ -400,7 +414,7 @@ export class GameUI {
           <div class="modal-badge-ico">${ICONS.shield}</div>
           <div class="modal-title" style="justify-content:center;">距离通关仅差一步</div>
           <div style="font-size:14px;color:var(--text-muted);margin:8px 0 16px;">
-            ${snap.mode === 'endless' ? `当前得分 ${snap.score}，离打破纪录近在咫尺` : `仅剩 ${snap.remainingLayers} 层即可征服本关`}
+            ${subDesc}
           </div>
           <div style="display:flex;flex-direction:column;gap:10px;">
             ${primaryBtns}

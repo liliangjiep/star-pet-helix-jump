@@ -15,7 +15,21 @@ declare const wx:
     }
   | undefined;
 
-export type WxSfxKey = 'bounce' | 'spring' | 'pass' | 'smash' | 'powerup' | 'victory' | 'fail';
+export type WxSfxKey =
+  | 'bounce'
+  | 'spring'
+  | 'pass'
+  | 'pass_1'
+  | 'pass_2'
+  | 'pass_3'
+  | 'pass_4'
+  | 'pass_5'
+  | 'pass_6'
+  | 'pass_7'
+  | 'smash'
+  | 'powerup'
+  | 'victory'
+  | 'fail';
 
 export class WxSoundFX {
   public enabled = true;
@@ -23,7 +37,22 @@ export class WxSoundFX {
 
   constructor() {
     if (typeof wx === 'undefined' || !wx.createInnerAudioContext) return;
-    const keys: WxSfxKey[] = ['bounce', 'spring', 'pass', 'smash', 'powerup', 'victory', 'fail'];
+    const keys: WxSfxKey[] = [
+      'bounce',
+      'spring',
+      'pass',
+      'pass_1',
+      'pass_2',
+      'pass_3',
+      'pass_4',
+      'pass_5',
+      'pass_6',
+      'pass_7',
+      'smash',
+      'powerup',
+      'victory',
+      'fail'
+    ];
     for (const k of keys) {
       try {
         const audio = wx.createInnerAudioContext();
@@ -34,6 +63,12 @@ export class WxSoundFX {
         // ignore
       }
     }
+  }
+
+  /** 按当前连击数播放 7 阶递增音阶（Do -> Re -> Mi -> Fa -> So -> La -> HighDo） */
+  public playPassCombo(combo: number): void {
+    const step = Math.max(1, Math.min(7, combo));
+    this.play(`pass_${step}` as WxSfxKey);
   }
 
   public setEnabled(enabled: boolean): void {

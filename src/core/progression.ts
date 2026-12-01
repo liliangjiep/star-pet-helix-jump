@@ -1,4 +1,11 @@
 import { SIGN_IN_REWARDS, SKINS, THEMES } from './catalog';
+import {
+  ECONOMY,
+  getMonumentCoinCost,
+  getMonumentStardustCost,
+  getSkinCoinCost,
+  getThemeCoinCost
+} from './economy';
 import { AdScene, PlayerSaveData } from './types';
 import { IPlatformAdapter } from '../platform/IPlatformAdapter';
 
@@ -33,7 +40,7 @@ export function createDefaultSave(): PlayerSaveData {
   return {
     currentLevel: 1,
     bestEndlessScore: 0,
-    coins: 150,
+    coins: ECONOMY.INITIAL_COINS,
     stardust: 20,
     monumentLevel: 1,
     selectedThemeId: 'jelly',
@@ -181,7 +188,7 @@ export class ProgressionManager {
     const theme = THEMES.find((t) => t.id === themeId);
     if (!theme) return false;
     if (this.data.unlockedThemeIds.includes(themeId)) return true;
-    const cost = (theme.adFastTrackCount ?? theme.unlockTarget) * 250;
+    const cost = getThemeCoinCost(theme.id, theme.adFastTrackCount ?? theme.unlockTarget);
     if (this.data.coins < cost) return false;
     this.data.coins -= cost;
     this.data.unlockedThemeIds.push(themeId);
@@ -198,7 +205,7 @@ export class ProgressionManager {
     if (skin.unlockType !== 'coins' && !(allowAdSkinFallback && skin.unlockType === 'ad')) {
       return false;
     }
-    const cost = skin.unlockType === 'coins' ? skin.unlockTarget : skin.unlockTarget * 250;
+    const cost = getSkinCoinCost(skin.id, skin.unlockType, skin.unlockTarget);
     if (this.data.coins < cost) return false;
     this.data.coins -= cost;
     this.data.unlockedSkinIds.push(skinId);
@@ -285,32 +292,37 @@ export class ProgressionManager {
       return { ok: true, rewardLabel: 'SSR 炽焰小龙蛋皮肤！', isJackpot: true };
     }
     if (r < 0.45) {
-      this.data.coins += 220;
+      this.data.coins += ECONOMY.WHEEL_SMALL_COINS;
       this.save();
-      return { ok: true, rewardLabel: '220 金币', isJackpot: false };
+      return { ok: true, rewardLabel: `${ECONOMY.WHEEL_SMALL_COINS} 金币`, isJackpot: false };
     }
     if (r < 0.78) {
-      this.data.stardust += 45;
+      this.data.stardust += 40;
       this.save();
-      return { ok: true, rewardLabel: '45 星尘', isJackpot: false };
+      return { ok: true, rewardLabel: '40 星尘', isJackpot: false };
     }
-    this.data.coins += 400;
+    this.data.coins += ECONOMY.WHEEL_BIG_COINS;
     this.save();
-    return { ok: true, rewardLabel: '400 金币大奖！', isJackpot: true };
+    return { ok: true, rewardLabel: `${ECONOMY.WHEEL_BIG_COINS} 金币大奖！`, isJackpot: true };
   }
 
-  /** 局外纪念塔建造升级 */
+  /** 局外纪念塔建造升级（星尘 + 金币双消耗，提供永久全局得分加成） */
   public getMonumentUpgradeCost(): number {
-    return 30 + this.data.monumentLevel * 20;
+    return getMonumentStardustCost(this.data.monumentLevel);
+  }
+
+  public getMonumentUpgradeCoinCost(): number {
+    return getMonumentCoinCost(this.data.monumentLevel);
   }
 
   public upgradeMonument(): boolean {
     if (this.data.monumentLevel >= 20) return false;
-    const cost = this.getMonumentUpgradeCost();
-    if (this.data.stardust < cost) return false;
-    this.data.stardust -= cost;
+    const starCost = this.getMonumentUpgradeCost();
+    const coinCost = this.getMonumentUpgradeCoinCost();
+    if (this.data.stardust < starCost || this.data.coins < coinCost) return false;
+    this.data.stardust -= starCost;
+    this.data.coins -= coinCost;
     this.data.monumentLevel += 1;
-    this.data.coins += 120; // 升级反馈奖励
     this.save();
     return true;
   }
@@ -335,8 +347,8 @@ export class ProgressionManager {
   public claimFavoriteReward(): boolean {
     if (this.data.favoriteRewardClaimed) return false;
     this.data.favoriteRewardClaimed = true;
-    this.data.coins += 300;
-    this.data.stardust += 50;
+    this.data.coins += ECONOMY.COLLECTION_REWARD_COINS;
+    this.data.stardust += 40;
     this.save();
     return true;
   }

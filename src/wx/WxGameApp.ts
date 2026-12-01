@@ -1,4 +1,10 @@
 import { getSkinById, getThemeById, SIGN_IN_REWARDS, SKINS, THEMES } from '../core/catalog';
+import {
+  ECONOMY,
+  getMonumentScoreBonusRate,
+  getSkinCoinCost,
+  getThemeCoinCost
+} from '../core/economy';
 import { HelixGameEngine } from '../core/gameEngine';
 import { getChapterInfo } from '../core/levelGenerator';
 import { ProgressionManager } from '../core/progression';
@@ -862,7 +868,8 @@ export class WxGameApp {
     specs.forEach((sp, idx) => {
       const bx = startX + idx * (bw + gap);
       const count = items[sp.type];
-      const tag = count > 0 ? `${sp.label}(${count})` : `${sp.label}(80币)`;
+      const itemCost = ECONOMY.ITEM_COIN_COST[sp.type];
+      const tag = count > 0 ? `${sp.label}(${count})` : `${sp.label}(${itemCost}币)`;
       this.drawButton(ctx, bx, by, bw, 46, tag, count > 0 ? 'neutral' : 'reward', () => {
         this.useActiveItem(sp.type);
       });
@@ -878,12 +885,13 @@ export class WxGameApp {
     }
     if (this.progression.data.items[type] <= 0) {
       if (!ENABLE_ADS) {
-        if (!this.progression.spendCoins(80)) {
-          this.showToast('金币不足 80，闯关或签到可获取');
+        const itemCost = ECONOMY.ITEM_COIN_COST[type];
+        if (!this.progression.spendCoins(itemCost)) {
+          this.showToast(`金币不足 ${itemCost}，闯关或签到可获取`);
           return;
         }
-        this.progression.grantItem(type, 2, false);
-        this.showToast('已用 80 金币补充 2 个道具');
+        this.progression.grantItem(type, 1, false);
+        this.showToast(`已用 ${itemCost} 金币购买 1 个道具`);
       } else {
         this.showToast('开通流量主后可看广告领取');
         return;
@@ -1040,16 +1048,25 @@ export class WxGameApp {
         });
     });
 
-    // 2. 金币复活（非唯一路径，消耗 100 金币）
-    this.drawButton(ctx, x + 20, y + 150, w - 40, 44, '消耗 100 金币强力复活', 'primary', () => {
-      if (this.progression.spendCoins(100)) {
-        this.engine.reviveAndBlast();
-        this.sound.play('powerup');
-        this.showToast('已消耗 100 金币强力复活');
-      } else {
-        this.showToast('金币不足 100，闯关或签到可获得金币');
+    // 2. 金币复活（非唯一路径，消耗高价金币）
+    this.drawButton(
+      ctx,
+      x + 20,
+      y + 150,
+      w - 40,
+      44,
+      `消耗 ${ECONOMY.REVIVE_COIN_COST} 金币强力复活`,
+      'primary',
+      () => {
+        if (this.progression.spendCoins(ECONOMY.REVIVE_COIN_COST)) {
+          this.engine.reviveAndBlast();
+          this.sound.play('powerup');
+          this.showToast(`已消耗 ${ECONOMY.REVIVE_COIN_COST} 金币强力复活`);
+        } else {
+          this.showToast(`金币不足 ${ECONOMY.REVIVE_COIN_COST}，闯关或签到可获得金币`);
+        }
       }
-    });
+    );
 
     this.drawButton(ctx, x + 20, y + 206, w - 40, 42, '放弃复活，查看结算', 'neutral', () => {
       this.engine.declineRevive();
@@ -1124,7 +1141,7 @@ export class WxGameApp {
         ctx.font = `bold 14px ${VISUAL_CONSTANTS.fontFamily}`;
         ctx.fillText(t.name, cx + 22, cy + 28);
 
-        const cost = (t.adFastTrackCount ?? t.unlockTarget) * 250;
+        const cost = getThemeCoinCost(t.id, t.adFastTrackCount ?? t.unlockTarget);
         const btnText = equipped ? '使用中' : unlocked ? '立即切换' : cost > 0 ? `${cost}币解锁` : t.tag;
         const sem = equipped ? 'neutral' : unlocked ? 'primary' : 'reward';
         this.drawButton(ctx, cx + 10, cy + 48, cw - 20, 32, btnText, sem, () => {
@@ -1182,7 +1199,7 @@ export class WxGameApp {
         ctx.font = `400 11px ${VISUAL_CONSTANTS.fontFamily}`;
         ctx.fillText(s.passiveText.slice(0, 11), cx + 10, cy + 48);
 
-        const cost = s.unlockType === 'coins' ? s.unlockTarget : s.unlockTarget * 250;
+        const cost = getSkinCoinCost(s.id, s.unlockType, s.unlockTarget);
         const isSigninSkin = s.unlockType === 'signin';
         const isWheelSkin = s.unlockType === 'wheel';
         const btnText = equipped
@@ -1256,19 +1273,27 @@ export class WxGameApp {
       ctx.textAlign = 'center';
       ctx.fillStyle = SURFACE_TOKENS.textMuted;
       ctx.font = `400 14px ${VISUAL_CONSTANTS.fontFamily}`;
-      ctx.fillText(`含 SSR 炽焰小龙蛋、400 金币大奖（剩余 ${left}/6 次）`, this.width / 2, y + 104);
+      ctx.fillText(
+        `含 SSR 炽焰小龙蛋、${ECONOMY.WHEEL_BIG_COINS} 金币大奖（剩余 ${left}/6 次）`,
+        this.width / 2,
+        y + 104
+      );
       this.drawButton(
         ctx,
         x + 20,
         y + 150,
         w - 40,
         46,
-        left === 0 ? '今日次数已用完' : isFree ? '免费抽取 1 次' : '120 金币再抽 1 次',
+        left === 0
+          ? '今日次数已用完'
+          : isFree
+            ? '免费抽取 1 次'
+            : `${ECONOMY.WHEEL_SPIN_COIN_COST} 金币再抽 1 次`,
         left === 0 ? 'neutral' : 'reward',
         () => {
           if (left === 0) return;
-          if (!isFree && !this.progression.spendCoins(120)) {
-            this.showToast('金币不足 120');
+          if (!isFree && !this.progression.spendCoins(ECONOMY.WHEEL_SPIN_COIN_COST)) {
+            this.showToast(`金币不足 ${ECONOMY.WHEEL_SPIN_COIN_COST}`);
             return;
           }
           const res = this.progression.spinWheel(false);
@@ -1278,25 +1303,32 @@ export class WxGameApp {
       ctx.textAlign = 'left';
     } else if (this.activeModal === 'monument') {
       const save = this.progression.data;
-      const cost = this.progression.getMonumentUpgradeCost();
-      const { x, y, w } = this.drawModalFrame(ctx, '星际纪念塔', 240, true);
+      const starCost = this.progression.getMonumentUpgradeCost();
+      const coinCost = this.progression.getMonumentUpgradeCoinCost();
+      const bonusPct = Math.round(getMonumentScoreBonusRate(save.monumentLevel) * 100);
+      const canUp = save.monumentLevel < 20 && save.stardust >= starCost && save.coins >= coinCost;
+      const { x, y, w } = this.drawModalFrame(ctx, '星际纪念塔', 258, true);
       ctx.textAlign = 'center';
       ctx.fillStyle = this.derived.uiAccent;
-      ctx.font = `bold 20px ${VISUAL_CONSTANTS.fontFamily}`;
-      ctx.fillText(`当前等级 Lv.${save.monumentLevel} / 20`, this.width / 2, y + 98);
+      ctx.font = `bold 18px ${VISUAL_CONSTANTS.fontFamily}`;
+      ctx.fillText(`Lv.${save.monumentLevel}/20 · 全局得分 +${bonusPct}%`, this.width / 2, y + 92);
+      ctx.fillStyle = SURFACE_TOKENS.textMuted;
+      ctx.font = `400 13px ${VISUAL_CONSTANTS.fontFamily}`;
+      ctx.fillText('每升 1 级永久提升 +3% 全局得分（冲榜神器）', this.width / 2, y + 122);
       this.drawButton(
         ctx,
         x + 20,
-        y + 146,
+        y + 156,
         w - 40,
         46,
-        `消耗 ${cost} 星尘升级（返 120 金币）`,
-        save.stardust >= cost ? 'primary' : 'neutral',
+        `${starCost}星尘 + ${coinCost}金币升级`,
+        canUp ? 'primary' : 'neutral',
         () => {
           if (this.progression.upgradeMonument()) {
-            this.showToast('纪念塔升级成功，返还 120 金币');
+            const nextPct = Math.round(getMonumentScoreBonusRate(this.progression.data.monumentLevel) * 100);
+            this.showToast(`纪念塔升级成功！全局得分 +${nextPct}%`);
           } else {
-            this.showToast('星尘不足或已满级');
+            this.showToast(`需 ${starCost} 星尘与 ${coinCost} 金币`);
           }
         }
       );

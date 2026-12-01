@@ -1,4 +1,5 @@
 import { getSkinById } from './catalog';
+import { getMonumentScoreBonusRate } from './economy';
 import {
   appendEndlessLayers,
   generateTowerLayers,
@@ -442,14 +443,15 @@ export class HelixGameEngine {
     const isFireball = this.combo >= 3;
     const isFever = this.feverRemainingSec > 0;
     const mult = isFever ? 4 : Math.min(5, this.combo);
-    // 穿过 30° 极限窄缝走廊额外享受 3 倍分数与双倍狂热充能！
+    // 穿过 30° 极限窄缝走廊额外享受 3 倍分数与双倍狂热充能，叠加星际纪念塔永久分数加成
     const corridorMult = layer.isNarrowCorridor ? 3 : 1;
-    const layerScore = (smash ? 25 : 10) * mult * corridorMult;
+    const monumentBonus = 1 + getMonumentScoreBonusRate(this.progression.data.monumentLevel);
+    const layerScore = Math.round((smash ? 25 : 10) * mult * corridorMult * monumentBonus);
     this.score += layerScore;
 
-    // 累加局内金币与狂热能量
+    // 累加局内金币与狂热能量（单层产出 1~2 金币，杜绝单局通胀）
     const skin = getSkinById(this.getActiveSkinId());
-    const coinGain = Math.round((smash ? 5 : 2) * (1 + (skin.passive.coinBonusRate ?? 0)));
+    const coinGain = Math.max(1, Math.round((smash ? 2 : 1) * (1 + (skin.passive.coinBonusRate ?? 0))));
     this.coinsEarnedThisRun += coinGain;
 
     if (!isFever) {
@@ -475,8 +477,8 @@ export class HelixGameEngine {
     this.status = 'victory';
     this.consecutiveFailsOnLevel = 0;
 
-    const baseCoins = 60 + this.level * 12;
-    const baseStardust = this.mode === 'daily' ? 40 : 16 + Math.floor(this.level / 2);
+    const baseCoins = 25 + Math.min(60, this.level * 3);
+    const baseStardust = this.mode === 'daily' ? 35 : 14 + Math.min(20, Math.floor(this.level / 2));
     this.coinsEarnedThisRun += baseCoins;
     this.stardustEarnedThisRun += baseStardust;
 

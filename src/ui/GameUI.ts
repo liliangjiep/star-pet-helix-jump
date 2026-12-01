@@ -1,4 +1,10 @@
 import { getDerivedThemeById, getSkinById, getThemeById, SIGN_IN_REWARDS, SKINS, THEMES } from '../core/catalog';
+import {
+  ECONOMY,
+  getMonumentScoreBonusRate,
+  getSkinCoinCost,
+  getThemeCoinCost
+} from '../core/economy';
 import { HelixGameEngine } from '../core/gameEngine';
 import { getChapterInfo } from '../core/levelGenerator';
 import { ProgressionManager } from '../core/progression';
@@ -242,7 +248,7 @@ export class GameUI {
     const items = this.progression.data.items;
     const renderBtn = (type: ActiveItemType, label: string, icon: string, isActive: boolean) => {
       const count = items[type];
-      const emptyLabel = ENABLE_ADS ? '广告+1' : '80币';
+      const emptyLabel = ENABLE_ADS ? '广告+1' : `${ECONOMY.ITEM_COIN_COST[type]}币`;
       const badge = count > 0 ? `<span class="skill-badge">${count}</span>` : `<span class="skill-badge ad-tag">${emptyLabel}</span>`;
       return `
         <button class="skill-btn ${isActive ? 'is-selected' : ''}" data-use-item="${type}">
@@ -351,7 +357,7 @@ export class GameUI {
       ? `<button class="btn btn-reward" data-action="revive-ad">${ICONS.video} 观看广告强力复活（炸穿下3层 + 无敌）</button>
          <button class="btn btn-primary compact" data-action="revive-share">${ICONS.share} 分享给好友继续挑战</button>`
       : `<button class="btn btn-reward" data-action="revive-share">${ICONS.share} 分享给好友继续挑战（炸穿下3层）</button>
-         <button class="btn btn-primary compact" data-action="revive-ad">${ICONS.coin} 消耗 100 金币强力复活</button>`;
+         <button class="btn btn-primary compact" data-action="revive-ad">${ICONS.coin} 消耗 ${ECONOMY.REVIVE_COIN_COST} 金币强力复活</button>`;
 
     return `
       <div class="modal-backdrop pointer-auto">
@@ -438,9 +444,10 @@ export class GameUI {
         } else if (unlocked) {
           btnHtml = `<button class="mini-btn primary" data-select-theme="${t.id}">立即切换</button>`;
         } else if (t.unlockType === 'ad' || t.adFastTrackCount) {
+          const themeCost = getThemeCoinCost(t.id, adNeed);
           btnHtml = ENABLE_ADS
             ? `<button class="mini-btn reward" data-ad-theme="${t.id}">看广告解锁 (${adProg}/${adNeed})</button>`
-            : `<button class="mini-btn reward" data-ad-theme="${t.id}">${adNeed * 250} 金币解锁</button>`;
+            : `<button class="mini-btn reward" data-ad-theme="${t.id}">${themeCost} 金币解锁</button>`;
         } else {
           btnHtml = `<button class="mini-btn neutral" disabled>${t.tag}</button>`;
         }
@@ -488,9 +495,10 @@ export class GameUI {
           } else if (s.unlockType === 'coins') {
             btnHtml = `<button class="mini-btn reward" data-buy-skin="${s.id}">${s.unlockTarget} 金币解锁</button>`;
           } else if (s.unlockType === 'ad') {
+            const skinCost = getSkinCoinCost(s.id, s.unlockType, s.unlockTarget);
             btnHtml = ENABLE_ADS
               ? `<button class="mini-btn reward" data-ad-skin="${s.id}">看广告 (${adProg}/${s.unlockTarget})</button>`
-              : `<button class="mini-btn reward" data-ad-skin="${s.id}">${s.unlockTarget * 250} 金币解锁</button>`;
+              : `<button class="mini-btn reward" data-ad-skin="${s.id}">${skinCost} 金币解锁</button>`;
           } else if (s.unlockType === 'signin') {
             btnHtml = `<button class="mini-btn reward" data-action="open-signin">7日签到领取</button>`;
           } else {
@@ -679,7 +687,9 @@ export class GameUI {
     const freeQuota = ENABLE_ADS ? 1 : 2;
     const isFree = used < freeQuota;
     const left = Math.max(0, 6 - used);
-    const paidLabel = ENABLE_ADS ? `${ICONS.video} 看激励广告再抽 1 次` : `${ICONS.coin} 消耗 120 金币再抽 1 次`;
+    const paidLabel = ENABLE_ADS
+      ? `${ICONS.video} 看激励广告再抽 1 次`
+      : `${ICONS.coin} 消耗 ${ECONOMY.WHEEL_SPIN_COIN_COST} 金币再抽 1 次`;
     return `
       <div class="modal-backdrop pointer-auto">
         <div class="modal-card" style="text-align:center;">
@@ -689,7 +699,7 @@ export class GameUI {
           </div>
           <div class="modal-badge-ico">${ICONS.wheel}</div>
           <div style="font-size:14px;color:var(--text-muted);margin-bottom:14px;line-height:1.5;">
-            奖池含：<b>SSR 炽焰小龙蛋</b>、400 金币大奖、星尘补给<br/>今日剩余次数：${left} / 6
+            奖池含：<b>SSR 炽焰小龙蛋</b>、${ECONOMY.WHEEL_BIG_COINS} 金币大奖、星尘补给<br/>今日剩余次数：${left} / 6
           </div>
           <button class="btn ${left === 0 ? 'btn-neutral' : 'btn-reward'}" style="width:100%;" data-action="spin-wheel" ${left === 0 ? 'disabled' : ''}>
             ${left === 0 ? '今日次数已用完' : isFree ? `免费抽取 1 次（剩 ${freeQuota - used} 次免费）` : paidLabel}
@@ -701,8 +711,10 @@ export class GameUI {
 
   private renderMonumentModal(): string {
     const save = this.progression.data;
-    const cost = this.progression.getMonumentUpgradeCost();
-    const canUp = save.monumentLevel < 20 && save.stardust >= cost;
+    const starCost = this.progression.getMonumentUpgradeCost();
+    const coinCost = this.progression.getMonumentUpgradeCoinCost();
+    const bonusPct = Math.round(getMonumentScoreBonusRate(save.monumentLevel) * 100);
+    const canUp = save.monumentLevel < 20 && save.stardust >= starCost && save.coins >= coinCost;
     return `
       <div class="modal-backdrop pointer-auto">
         <div class="modal-card" style="text-align:center;">
@@ -711,12 +723,12 @@ export class GameUI {
             <button class="icon-btn" data-action="close-modal">${ICONS.close}</button>
           </div>
           <div class="modal-badge-ico">${ICONS.tower}</div>
-          <div style="font-size:18px;font-weight:700;color:var(--ui-accent);">当前等级 Lv.${save.monumentLevel} / 20</div>
+          <div style="font-size:18px;font-weight:700;color:var(--ui-accent);">当前等级 Lv.${save.monumentLevel} / 20（全局得分 +${bonusPct}%）</div>
           <div style="font-size:14px;color:var(--text-muted);margin:8px 0 14px;line-height:1.45;">
-            闯关收集星尘建造专属纪念塔，每升 1 级返还 120 金币并点亮全服徽章
+            消耗星尘与金币升级纪念塔，每升 1 级永久提升 +3% 全局得分（冲榜神器）
           </div>
           <button class="btn ${canUp ? 'btn-primary compact' : 'btn-neutral'}" style="width:100%;" data-action="upgrade-monument" ${canUp ? '' : 'disabled'}>
-            ${ICONS.stardust} 消耗 ${cost} 星尘升级（当前 ${save.stardust}）
+            ${ICONS.stardust} ${starCost} 星尘 + ${coinCost} 金币升级
           </button>
         </div>
       </div>
@@ -911,8 +923,8 @@ export class GameUI {
             const isFree = this.progression.getWheelSpinsToday() < freeQuota;
             if (!isFree) {
               if (!ENABLE_ADS) {
-                if (!this.progression.spendCoins(120)) {
-                  this.showToast('金币不足 120，闯关或签到可快速获取');
+                if (!this.progression.spendCoins(ECONOMY.WHEEL_SPIN_COIN_COST)) {
+                  this.showToast(`金币不足 ${ECONOMY.WHEEL_SPIN_COIN_COST}，闯关或签到可获取`);
                   return;
                 }
               } else {
@@ -932,13 +944,14 @@ export class GameUI {
           }
           case 'upgrade-monument':
             if (this.progression.upgradeMonument()) {
-              this.showToast('纪念塔升级成功，返还 120 金币');
+              const pct = Math.round(getMonumentScoreBonusRate(this.progression.data.monumentLevel) * 100);
+              this.showToast(`纪念塔升级成功！永久全局得分 +${pct}%`);
               this.render();
             }
             break;
           case 'claim-favorite':
             if (this.progression.claimFavoriteReward()) {
-              this.showToast('已收藏到“我的小程序”，发放 300 金币 + 50 星尘');
+              this.showToast(`已收藏到“我的小程序”，发放 ${ECONOMY.COLLECTION_REWARD_COINS} 金币 + 40 星尘`);
               this.render();
             }
             break;

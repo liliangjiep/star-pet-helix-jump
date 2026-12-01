@@ -1,4 +1,5 @@
 import './styles.css';
+import { ECONOMY } from './core/economy';
 import { HelixGameEngine } from './core/gameEngine';
 import { ProgressionManager } from './core/progression';
 import { GameMode } from './core/types';
@@ -152,14 +153,14 @@ ui = new GameUI(uiLayer, engine, progression, platform, {
   },
   onReviveByAd: async () => {
     if (!ENABLE_ADS) {
-      // 第一版无流量主模式：不免费，直接消耗 100 金币强力复活
-      if (progression.spendCoins(100)) {
+      // 第一版无流量主模式：不免费，消耗高价金币强力复活
+      if (progression.spendCoins(ECONOMY.REVIVE_COIN_COST)) {
         engine.reviveAndBlast();
         sound.playPowerUp();
-        ui.showToast('已消耗 100 金币强力复活（炸穿下3层 + 无敌）');
+        ui.showToast(`已消耗 ${ECONOMY.REVIVE_COIN_COST} 金币强力复活（炸穿下3层 + 无敌）`);
         return;
       }
-      ui.showToast('金币不足 100，闯关或签到可获得金币');
+      ui.showToast(`金币不足 ${ECONOMY.REVIVE_COIN_COST}，闯关或签到可获得金币`);
       return;
     }
     const quota = progression.canWatchAd('revive');
@@ -214,12 +215,13 @@ ui = new GameUI(uiLayer, engine, progression, platform, {
     }
     if (progression.data.items[type] <= 0) {
       if (!ENABLE_ADS) {
-        if (!progression.spendCoins(80)) {
-          ui.showToast('金币不足 80，闯关或签到可快速获取');
+        const itemCost = ECONOMY.ITEM_COIN_COST[type];
+        if (!progression.spendCoins(itemCost)) {
+          ui.showToast(`金币不足 ${itemCost}，闯关或签到可获取`);
           return;
         }
-        progression.grantItem(type, 2, false);
-        ui.showToast(`已消耗 80 金币补充 2 个${labels[type]}`);
+        progression.grantItem(type, 1, false);
+        ui.showToast(`已消耗 ${itemCost} 金币购买 1 个${labels[type]}`);
       } else {
         const quota = progression.canWatchAd('item');
         if (!quota.allowed) {

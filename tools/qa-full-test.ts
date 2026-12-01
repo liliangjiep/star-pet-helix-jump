@@ -117,19 +117,19 @@ test('核心物理引擎仿真：弹跳、主动道具（冰冻/钻头/护盾）
   }
   assert.equal(victoryTriggered, true, '物理仿真未正常触发通关');
   assert.equal(prog.data.currentLevel, 2, '通关后关卡未推进至第 2 关');
-  assert.ok(prog.data.coins > 150, '通关后金币未增加');
+  assert.ok(prog.data.coins > 100, '通关后金币未增加');
 });
 
 // 3. 金币购买皮肤（扣币/余额不足/防重复扣费）
 test('金币购买皮肤：余额不足拦截、正常扣费解锁、重复购买不二次扣费', () => {
   const plat = new MockPlatform();
   const prog = new ProgressionManager(plat);
-  assert.equal(prog.data.coins, 150);
-  // 荧光小水母需 300 金币，当前 150 应拦截
+  assert.equal(prog.data.coins, 100);
+  // 荧光小水母需 600 金币，当前 100 应拦截
   assert.equal(prog.buySkinWithCoins('pet_jellyfish'), false);
-  assert.equal(prog.data.coins, 150);
+  assert.equal(prog.data.coins, 100);
 
-  prog.data.coins = 500;
+  prog.data.coins = 800;
   assert.equal(prog.buySkinWithCoins('pet_jellyfish'), true);
   assert.equal(prog.data.coins, 200);
   assert.equal(prog.isSkinUnlocked('pet_jellyfish'), true);
@@ -217,21 +217,23 @@ test('纪念塔升级、收藏防重与多用户独立存档恢复', () => {
   // 收藏领奖
   assert.equal(progA.claimFavoriteReward(), true);
   assert.equal(progA.claimFavoriteReward(), false, '收藏奖励不得重复领取');
-  assert.equal(progA.data.coins, 450); // 150 + 300
-  assert.equal(progA.data.stardust, 70); // 20 + 50
+  assert.equal(progA.data.coins, 250); // 100 + 150
+  assert.equal(progA.data.stardust, 60); // 20 + 40
 
-  // 纪念塔升级（Lv.1 需 50 星尘，返 120 金币）
+  // 纪念塔升级（Lv.1 需 50 星尘 + 270 金币，先校验金币不足拦截，再补充金币升级）
+  assert.equal(progA.upgradeMonument(), false);
+  progA.data.coins = 300;
   assert.equal(progA.upgradeMonument(), true);
   assert.equal(progA.data.monumentLevel, 2);
-  assert.equal(progA.data.coins, 570);
+  assert.equal(progA.data.coins, 30);
 
   // 用户 B 数据完全独立，不受用户 A 影响
-  assert.equal(progB.data.coins, 150);
+  assert.equal(progB.data.coins, 100);
   assert.equal(progB.data.monumentLevel, 1);
 
   // 模拟用户 A 重新打开游戏，持久化存档完整恢复
   const progAReloaded = new ProgressionManager(platUserA);
-  assert.equal(progAReloaded.data.coins, 570);
+  assert.equal(progAReloaded.data.coins, 30);
   assert.equal(progAReloaded.data.monumentLevel, 2);
   assert.equal(progAReloaded.data.favoriteRewardClaimed, true);
 });

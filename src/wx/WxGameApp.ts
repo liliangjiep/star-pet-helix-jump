@@ -493,6 +493,20 @@ export class WxGameApp {
     return res;
   }
 
+  /** 判断指定屏幕角度的相邻一侧是否紧贴另一块实心扇区（内部拼接缝绝不画径向切面） */
+  private hasAdjacentSlice(layer: TowerLayer, rot: number, screenAngle: number, dir: -1 | 1): boolean {
+    const probe = (((screenAngle + dir * 0.025) % TWO_PI) + TWO_PI) % TWO_PI;
+    for (const s of layer.slices) {
+      const a0 = (((s.startAngle - rot) % TWO_PI) + TWO_PI) % TWO_PI;
+      const len = s.arcAngle;
+      const delta = ((probe - a0) % TWO_PI + TWO_PI) % TWO_PI;
+      if (delta <= len + 0.005) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private drawLayerHalf(
     ctx: CanvasRenderingContext2D,
     layer: TowerLayer,
@@ -509,6 +523,16 @@ export class WxGameApp {
     const minA = half === 'front' ? 0 : Math.PI;
     const maxA = half === 'front' ? Math.PI : TWO_PI;
 
+    interface ClippedArc {
+      slice: PlatformSlice;
+      cs: number;
+      ce: number;
+      topColor: string;
+      sideColor: string;
+      cutColor: string;
+    }
+
+    const arcs: ClippedArc[] = [];
     for (const slice of layer.slices) {
       const aStart = slice.startAngle - rot;
       const aEnd = slice.startAngle + slice.arcAngle - rot;
@@ -518,45 +542,71 @@ export class WxGameApp {
       const topColor = this.getSliceTopColor(slice);
       const sideColor = slice.isHazard ? EFFECT_TOKENS.hazardEmissive : this.derived.bgBottom;
       const cutColor = slice.isHazard ? EFFECT_TOKENS.hazardEmissive : this.derived.bgTop;
-
       for (const [cs, ce] of clipped) {
-        // 仅前半圈绘制真实外弧侧面厚度与缺口径向切面，背面绝不翻转穿帮
-        if (half === 'front') {
-          // 1) 外弧侧面厚度
-          ctx.beginPath();
-          ctx.ellipse(cx, cy, outerRx, outerRy, 0, cs, ce);
-          ctx.lineTo(cx + Math.cos(ce) * outerRx, cy + Math.sin(ce) * outerRy + thickness);
-          ctx.ellipse(cx, cy + thickness, outerRx, outerRy, 0, ce, cs, true);
-          ctx.closePath();
-          ctx.fillStyle = sideColor;
-          ctx.fill();
-
-          // 2) 若起点或终点不是半圆硬切边界，补画径向剖面厚度（缺口侧壁立体感）
-          if (cs > 0.02 && cs < Math.PI - 0.02) {
-            this.drawRadialCutWall(ctx, cx, cy, innerRx, innerRy, outerRx, outerRy, thickness, cs, cutColor);
-          }
-          if (ce > 0.02 && ce < Math.PI - 0.02) {
-            this.drawRadialCutWall(ctx, cx, cy, innerRx, innerRy, outerRx, outerRy, thickness, ce, cutColor);
-          }
-        }
-
-        // 3) 真实圆环顶面（外弧 + 内弧贴合柱子，绝无圆心黑洞！）
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, outerRx, outerRy, 0, cs, ce);
-        ctx.ellipse(cx, cy, innerRx, innerRy, 0, ce, cs, true);
-        ctx.closePath();
-        ctx.fillStyle = topColor;
-        ctx.fill();
-
-        // 4) 外缘 1px 锐利微光倒角边
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, outerRx, outerRy, 0, cs, ce);
-        ctx.strokeStyle = slice.isHazard ? EFFECT_TOKENS.hazardStripe : this.derived.fxAccent;
-        ctx.lineWidth = slice.isHazard ? 1.5 : 1.2;
-        ctx.globalAlpha = slice.isHazard ? 0.65 : 0.55;
-        ctx.stroke();
-        ctx.globalAlpha = 1;
+        arcs.push({ slice, cs, ce, topColor, sideColor, cutColor });
       }
+    }
+
+    if (arcs.length === 0) return;
+
+    // 严格三阶段分层绘制：先画可见缺口径向切面 -> 再画外弧侧面厚度 -> 最后统一画顶面与微光边，彻底杜绝任何穿模与盖顶
+    if (half === 'front') {
+      // Pass 1：仅在真正缺口边缘且法线朝向镜头（+Y）时绘制径向切面壁
+      // - 起点切面 cs：法线 y 分量为 -cos(cs) > 0 => cs ∈ (π/2, π)
+      // - 终点切面 ce：法线 y 分量为 +cos(ce) > 0 => ce ∈ (0, π/2)
+      const cutWalls: Array<{ angle: number; color: string; depth: number }> = [];
+      for (const item of arcs) {
+        if (
+          item.cs > Math.PI * 0.5 + 0.015 &&
+          item.cs < Math.PI - 0.02 &&
+          !this.hasAdjacentSlice(layer, rot, item.cs, -1)
+        ) {
+          cutWalls.push({ angle: item.cs, color: item.cutColor, depth: Math.sin(item.cs) });
+        }
+        if (
+          item.ce > 0.02 &&
+          item.ce < Math.PI * 0.5 - 0.015 &&
+          !this.hasAdjacentSlice(layer, rot, item.ce, 1)
+        ) {
+          cutWalls.push({ angle: item.ce, color: item.cutColor, depth: Math.sin(item.ce) });
+        }
+      }
+      cutWalls.sort((a, b) => a.depth - b.depth);
+      for (const w of cutWalls) {
+        this.drawRadialCutWall(ctx, cx, cy, innerRx, innerRy, outerRx, outerRy, thickness, w.angle, w.color);
+      }
+
+      // Pass 2：按深度从远到近（sin 从小到大）绘制前半圈外弧侧面厚度
+      const sortedFront = [...arcs].sort(
+        (a, b) => Math.sin((a.cs + a.ce) * 0.5) - Math.sin((b.cs + b.ce) * 0.5)
+      );
+      for (const item of sortedFront) {
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, outerRx, outerRy, 0, item.cs, item.ce);
+        ctx.lineTo(cx + Math.cos(item.ce) * outerRx, cy + Math.sin(item.ce) * outerRy + thickness);
+        ctx.ellipse(cx, cy + thickness, outerRx, outerRy, 0, item.ce, item.cs, true);
+        ctx.closePath();
+        ctx.fillStyle = item.sideColor;
+        ctx.fill();
+      }
+    }
+
+    // Pass 3：统一绘制所有扇区的真实圆环顶面与外缘微光倒角边（绝不被任何侧壁遮挡）
+    for (const item of arcs) {
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, outerRx, outerRy, 0, item.cs, item.ce);
+      ctx.ellipse(cx, cy, innerRx, innerRy, 0, item.ce, item.cs, true);
+      ctx.closePath();
+      ctx.fillStyle = item.topColor;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, outerRx, outerRy, 0, item.cs, item.ce);
+      ctx.strokeStyle = item.slice.isHazard ? EFFECT_TOKENS.hazardStripe : this.derived.fxAccent;
+      ctx.lineWidth = item.slice.isHazard ? 1.5 : 1.2;
+      ctx.globalAlpha = item.slice.isHazard ? 0.65 : 0.55;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
     }
   }
 

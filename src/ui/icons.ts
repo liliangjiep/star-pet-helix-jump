@@ -46,5 +46,9 @@ export const ICONS = {
 
   snowflake: `<svg class="svg-ico" viewBox="0 0 24 24" fill="none"><path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.8L12 7l2.5-2.2M9.5 19.2L12 17l2.5 2.2" stroke="var(--ico-shield)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
 
-  drill: `<svg class="svg-ico" viewBox="0 0 24 24" fill="none"><path d="M7 4h10l-5 16L7 4z" stroke="var(--ico-flame)" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.5 8.5h7M10 13h4" stroke="var(--ico-coin-light)" stroke-width="1.7" stroke-linecap="round"/></svg>`
+  drill: `<svg class="svg-ico" viewBox="0 0 24 24" fill="none"><path d="M7 4h10l-5 16L7 4z" stroke="var(--ico-flame)" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.5 8.5h7M10 13h4" stroke="var(--ico-coin-light)" stroke-width="1.7" stroke-linecap="round"/></svg>`,
+
+  soundOn: `<svg class="svg-ico" viewBox="0 0 24 24" fill="none"><path d="M4.5 9.5h3.8L13 5.5v13l-4.7-4H4.5v-5z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M16.2 9.2a4.2 4.2 0 010 5.6M18.8 6.8a7.5 7.5 0 010 10.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+
+  soundOff: `<svg class="svg-ico" viewBox="0 0 24 24" fill="none"><path d="M4.5 9.5h3.8L13 5.5v13l-4.7-4H4.5v-5z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M16.2 9.5l4.3 5M20.5 9.5l-4.3 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`
 };

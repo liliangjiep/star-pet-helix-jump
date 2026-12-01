@@ -775,6 +775,16 @@ export class WxGameApp {
       this.drawButton(ctx, menuRect.left - 52, topY, 44, barH, '暂停', 'neutral', () => {
         this.engine.pause();
       });
+    } else {
+      // 主菜单及非游玩状态在胶囊左侧提供一键声音开关，随时静音/开启
+      const sfxOn = this.progression.data.settings.soundEnabled;
+      this.drawButton(ctx, menuRect.left - 62, topY, 54, barH, sfxOn ? '音效开' : '已静音', 'neutral', () => {
+        const next = !this.progression.data.settings.soundEnabled;
+        this.progression.data.settings.soundEnabled = next;
+        this.sound.setEnabled(next);
+        this.progression.save();
+        this.showToast(next ? '已开启游戏音效' : '已静音');
+      });
     }
   }
 
@@ -946,7 +956,7 @@ export class WxGameApp {
       'neutral',
       () => {
         this.progression.data.settings.soundEnabled = !sfxOn;
-        this.sound.enabled = this.progression.data.settings.soundEnabled;
+        this.sound.setEnabled(this.progression.data.settings.soundEnabled);
         this.progression.save();
         this.showToast(this.sound.enabled ? '已开启游戏音效' : '已关闭游戏音效');
       }

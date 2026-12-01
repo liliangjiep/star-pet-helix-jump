@@ -36,6 +36,19 @@ export class WxSoundFX {
     }
   }
 
+  public setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+    if (!enabled) {
+      for (const audio of this.pool.values()) {
+        try {
+          audio.stop();
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
   public play(key: WxSfxKey): void {
     if (!this.enabled) return;
     const audio = this.pool.get(key);

@@ -191,6 +191,7 @@ export class GameUI {
         </div>
         <div style="display:flex;gap:6px;align-items:center;">
           ${snap.status === 'playing' ? `<button class="icon-btn" data-action="pause" title="暂停">${ICONS.pause}</button>` : ''}
+          <button class="icon-btn" data-action="toggle-sound" title="${save.settings.soundEnabled ? '点击静音' : '点击开启音效'}">${save.settings.soundEnabled ? ICONS.soundOn : ICONS.soundOff}</button>
           <button class="icon-btn" data-action="open-settings" title="设置">${ICONS.settings}</button>
         </div>
       </div>
@@ -828,6 +829,15 @@ export class GameUI {
           case 'pause':
             this.actions.onPause();
             break;
+          case 'toggle-sound': {
+            const next = !this.progression.data.settings.soundEnabled;
+            this.progression.data.settings.soundEnabled = next;
+            this.progression.save();
+            this.actions.onSettingsChanged();
+            this.showToast(next ? '已开启游戏音效' : '已静音');
+            this.render();
+            break;
+          }
           case 'resume':
             this.actions.onResume();
             break;

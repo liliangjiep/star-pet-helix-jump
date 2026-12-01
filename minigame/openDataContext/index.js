@@ -6,6 +6,8 @@ if (typeof wx !== 'undefined' && wx.onMessage) {
   const sharedCanvas = wx.getSharedCanvas();
   const ctx = sharedCanvas.getContext('2d');
   const avatarCache = {};
+  const avatarLoading = {};
+  const MAX_AVATAR_CACHE = 30;
 
   function drawRoundedRect(x, y, w, h, r) {
     ctx.beginPath();
@@ -73,13 +75,22 @@ if (typeof wx !== 'undefined' && wx.onMessage) {
         drawRoundedRect(ax, ay, aSize, aSize, 10);
         ctx.fillStyle = '#2563EB';
         ctx.fill();
-        if (u.avatarUrl) {
+        if (u.avatarUrl && !avatarLoading[u.avatarUrl]) {
+          avatarLoading[u.avatarUrl] = true;
           const img = wx.createImage();
-          img.src = u.avatarUrl;
           img.onload = () => {
+            delete avatarLoading[u.avatarUrl];
+            const keys = Object.keys(avatarCache);
+            if (keys.length >= MAX_AVATAR_CACHE) {
+              delete avatarCache[keys[0]];
+            }
             avatarCache[u.avatarUrl] = img;
             renderList(items, title);
           };
+          img.onerror = () => {
+            delete avatarLoading[u.avatarUrl];
+          };
+          img.src = u.avatarUrl;
         }
       }
 

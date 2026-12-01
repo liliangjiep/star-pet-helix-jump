@@ -26,6 +26,8 @@ declare const wx: {
   onTouchStart(cb: (e: { touches: Array<{ clientX: number; clientY: number }> }) => void): void;
   onTouchMove(cb: (e: { touches: Array<{ clientX: number; clientY: number }> }) => void): void;
   onTouchEnd(cb: () => void): void;
+  onMemoryWarning?(cb: (res: { level: number }) => void): void;
+  triggerGC?(): void;
 };
 
 interface HitButton {
@@ -84,6 +86,9 @@ export class WxGameApp {
   private catSpriteImg: HTMLImageElement | null = null;
   private catSpriteLoaded = false;
   private userAvatarImg: HTMLImageElement | null = null;
+  private cachedBgGrad: CanvasGradient | null = null;
+  private cachedPillarGrad: CanvasGradient | null = null;
+  private cachedGradKey = '';
 
   private isDragging = false;
   private touchStartX = 0;
@@ -109,6 +114,15 @@ export class WxGameApp {
     this.sound = new WxSoundFX();
     this.sound.enabled = this.progression.data.settings.soundEnabled;
     this.derived = deriveThemeTokens(this.progression.data.selectedThemeId);
+
+    // 监听微信系统内存警告：立即清空临时粒子池并主动触发 GC，避免被系统回收
+    wx.onMemoryWarning?.(() => {
+      this.particles.length = 0;
+      this.cachedBgGrad = null;
+      this.cachedPillarGrad = null;
+      this.cachedGradKey = '';
+      wx.triggerGC?.();
+    });
 
     this.engine = new HelixGameEngine(this.progression, {
       onBounce: (kind) => {
@@ -335,7 +349,11 @@ export class WxGameApp {
   }
 
   private spawnBurst(x: number, y: number, color: string, count: number): void {
+    const MAX_PARTICLES = 80;
     for (let i = 0; i < count; i++) {
+      if (this.particles.length >= MAX_PARTICLES) {
+        this.particles.shift();
+      }
       const a = Math.random() * TWO_PI;
       const spd = 70 + Math.random() * 140;
       this.particles.push({
@@ -351,9 +369,30 @@ export class WxGameApp {
     }
   }
 
+  private ensureThemeGradients(ctx: CanvasRenderingContext2D): void {
+    const key = `${this.derived.bgTop}|${this.derived.bgBottom}|${this.derived.pillarAlbedo}|${this.derived.diskAlbedo}|${this.width}x${this.height}`;
+    if (this.cachedGradKey === key && this.cachedBgGrad && this.cachedPillarGrad) return;
+
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, this.height);
+    bgGrad.addColorStop(0, this.derived.bgTop);
+    bgGrad.addColorStop(1, this.derived.bgBottom);
+    this.cachedBgGrad = bgGrad;
+
+    const cx = this.width / 2;
+    const innerRx = Math.min(44, this.width * 0.115);
+    const pGrad = ctx.createLinearGradient(cx - innerRx, 0, cx + innerRx, 0);
+    pGrad.addColorStop(0, this.derived.bgBottom);
+    pGrad.addColorStop(0.55, this.derived.pillarAlbedo);
+    pGrad.addColorStop(0.84, this.derived.diskAlbedo);
+    pGrad.addColorStop(1, this.derived.pillarAlbedo);
+    this.cachedPillarGrad = pGrad;
+    this.cachedGradKey = key;
+  }
+
   private render(): void {
     const ctx = this.ctx;
     this.hitButtons = [];
+    this.ensureThemeGradients(ctx);
 
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
@@ -363,11 +402,8 @@ export class WxGameApp {
       ctx.translate((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8);
     }
 
-    // 1. L1 冷调远景背景
-    const bgGrad = ctx.createLinearGradient(0, 0, 0, this.height);
-    bgGrad.addColorStop(0, this.derived.bgTop);
-    bgGrad.addColorStop(1, this.derived.bgBottom);
-    ctx.fillStyle = bgGrad;
+    // 1. L1 冷调远景背景（复用缓存渐变，零每帧对象分配）
+    ctx.fillStyle = this.cachedBgGrad ?? this.derived.bgTop;
     ctx.fillRect(0, 0, this.width, this.height);
 
     // 2. 绘制 3D 透视螺旋塔（先远后近深度排序）
@@ -430,15 +466,10 @@ export class WxGameApp {
     }
     visibleLayers.reverse();
 
-    // 1. 先绘制最底部的连续中心立柱（后续每层只用前半圈盖住柱子，彻底告别断柱和黑盖脱模！）
+    // 1. 先绘制最底部的连续中心立柱（复用缓存渐变，零每帧对象分配）
     const drawPillarSegment = (topY: number, bottomY: number) => {
       if (bottomY <= topY) return;
-      const pGrad = ctx.createLinearGradient(cx - innerRx, 0, cx + innerRx, 0);
-      pGrad.addColorStop(0, this.derived.bgBottom);
-      pGrad.addColorStop(0.55, this.derived.pillarAlbedo);
-      pGrad.addColorStop(0.84, this.derived.diskAlbedo);
-      pGrad.addColorStop(1, this.derived.pillarAlbedo);
-      ctx.fillStyle = pGrad;
+      ctx.fillStyle = this.cachedPillarGrad ?? this.derived.pillarAlbedo;
       ctx.fillRect(cx - innerRx, topY, innerRx * 2, bottomY - topY);
     };
 

@@ -1,0 +1,21 @@
+{
+  "description": "星际萌宠弹跳塔 - 微信小游戏工程配置文件",
+  "packOptions": {
+    "ignore": [
+      {
+        "type": "file",
+        "value": ".DS_Store"
+      }
+    ]
+  },
+  "setting": {
+    "urlCheck": true,
+    "es6": true,
+    "enhance": true,
+    "minified": true
+  },
+  "compileType": "game",
+  "libVersion": "3.6.0",
+  "appid": "wxc6ee85aecd8997e9",
+  "projectname": "helix-star-jump-wx"
+}

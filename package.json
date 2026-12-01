@@ -1,0 +1,23 @@
+{
+  "name": "helix-star-jump",
+  "version": "1.0.0",
+  "private": true,
+  "description": "星际萌宠弹跳塔 - 微信小游戏双端可复用高画质3D螺旋弹跳升级版",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "lint:colors": "node tools/ci-color-lint.mjs",
+    "build": "npm run lint:colors && tsc --noEmit && vite build",
+    "build:wx": "npm run lint:colors && tsc --noEmit && node tools/build-wechat.mjs",
+    "preview": "vite preview",
+    "gen:assets": "node tools/toapi-assets/generate-assets.mjs"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.170.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3"
+  }
+}

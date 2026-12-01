@@ -1,0 +1,75 @@
+{
+  "outputDir": "public/assets/toapi",
+  "items": [
+    {
+      "file": "app_icon.png",
+      "size": "1:1",
+      "prompt": "Ultra-polished 3D mobile game app icon, adorable glossy chibi orange tabby cat ball with sparkling eyes smashing down through a translucent pastel candy jelly and glowing neon crystal spiral tower, dynamic splash of sparkling shards and rainbow star particles, Pixar and Nintendo 3D render quality, vibrant high contrast, clean centered composition, STRICT RULE: NO text, NO letters, NO numbers, NO watermark"
+    },
+    {
+      "file": "share_card.png",
+      "size": "4:3",
+      "prompt": "3D casual mobile game promotional key art, cute glowing chibi orange cat ball dropping at high speed through a translucent candy jelly and glowing crystal spiral tower, sparkling smash explosion of colorful crystal shards and star trails, Pixar quality lighting, ultra vibrant, STRICT RULE: NO text, NO letters, NO UI"
+    },
+    {
+      "file": "theme_jelly_bg.png",
+      "size": "3:4",
+      "prompt": "Dreamy vertical mobile game background, pastel macaron candy sky with soft floating translucent jelly bubbles and glowing cotton clouds, dreamy violet to rose-pink gradient, clean uncluttered center for 3D tower foreground, Pixar stylized 3D illustration, NO text, NO characters"
+    },
+    {
+      "file": "theme_cyber_bg.png",
+      "size": "3:4",
+      "prompt": "Cyberpunk neon vertical mobile game background, deep midnight navy space with subtle glowing cyan and magenta holographic geometric light streams and distant neon crystal spires, clean dark center for foreground contrast, crisp 3D art, NO text"
+    },
+    {
+      "file": "theme_porcelain_bg.png",
+      "size": "3:4",
+      "prompt": "Elegant Chinese guofeng blue-and-white porcelain inspired vertical game background, serene misty mountains, delicate floating ink wash clouds and warm gold dust particles, indigo to celadon gradient, clean center space, NO text"
+    },
+    {
+      "file": "theme_ocean_bg.png",
+      "size": "3:4",
+      "prompt": "Magical bioluminescent deep sea vertical game background, shimmering underwater god rays from above, faint glowing jellyfish silhouettes at edges, turquoise to deep sapphire gradient, floating light bubbles, Pixar style, NO text"
+    },
+    {
+      "file": "theme_sakura_bg.png",
+      "size": "3:4",
+      "prompt": "Romantic cherry blossom twilight vertical game background, glowing pink sakura petals drifting softly across warm twilight purple-pink sky with subtle distant lantern bokeh, clean center, stylized 3D anime art, NO text"
+    },
+    {
+      "file": "theme_galaxy_bg.png",
+      "size": "3:4",
+      "prompt": "Enchanted starry galaxy vertical game background, glowing violet and teal aurora borealis, shimmering nebula stardust, subtle floating crystal silhouettes near edges, clean center, high-end mobile game art, NO text"
+    },
+    {
+      "file": "theme_lava_bg.png",
+      "size": "3:4",
+      "prompt": "Epic volcanic cavern vertical game background, glowing molten gold embers drifting upward against dark obsidian rock silhouettes, dramatic deep crimson to warm amber atmospheric glow, clean center, stylized 3D game art, NO text"
+    },
+    {
+      "file": "theme_glacier_bg.png",
+      "size": "3:4",
+      "prompt": "Arctic aurora glacier vertical game background, sparkling translucent ice crystals at edges, emerald and cyan northern lights in deep night sky, gentle floating snow sparkles, clean center, crisp 3D art, NO text"
+    },
+    {
+      "file": "raw_skin_pet_cat.png",
+      "size": "1:1",
+      "prompt": "Ultra-adorable Pop Mart blind-box 3D chibi orange tabby cat vinyl figurine, super kawaii 2-head-tall full-body character in a joyful bouncy pose with tiny paws raised slightly, huge sparkling glossy caramel eyes with starry highlights, rosy blush cheeks, tiny pink nose and happy cat smile, fluffy cream tummy, cute short striped tail curving to the side, soft matte-glossy pastel candy toy texture, warm top-right 35-degree studio key light, strictly isolated on a flat uniform pure chroma-key green (#00FF00) background, NO floor, NO drop shadow, NO cast shadow, NO sparkles, NO floating particles, NO text, NO watermark"
+    },
+    {
+      "file": "skin_pet_panda.png",
+      "size": "1:1",
+      "prompt": "Original cute chibi round panda ball character with a tiny fresh green bamboo leaf on top, glossy 3D Pop Mart blind-box toy render, sparkling eyes, soft studio lighting, NO text"
+    },
+    {
+      "file": "skin_char_mecha.png",
+      "size": "1:1",
+      "prompt": "Original cute chibi futuristic mecha helmet ball character, sleek pearl-navy armor with glowing cyan visor, glossy 3D blind-box collectible toy render, studio lighting, NO text"
+    },
+    {
+      "file": "skin_myth_koi.png",
+      "size": "1:1",
+      "prompt": "Original cute chibi lucky red-gold koi spirit ball character wearing a tiny golden cloud crown, glossy 3D blind-box toy render, festive golden sparkles, studio lighting, NO text"
+    }
+  ]
+}

@@ -103,6 +103,8 @@ export class HelixRenderer {
   private dangerMaterial!: THREE.MeshPhysicalMaterial;
   private springMaterial!: THREE.MeshPhysicalMaterial;
   private fragileMaterial!: THREE.MeshPhysicalMaterial;
+  private coinMaterial!: THREE.MeshPhysicalMaterial;
+  private boostMaterial!: THREE.MeshPhysicalMaterial;
   private finishMaterial!: THREE.MeshPhysicalMaterial;
   private landingGlowTex!: THREE.CanvasTexture;
   private bgTex: THREE.CanvasTexture | null = null;
@@ -457,6 +459,8 @@ export class HelixRenderer {
     }
     if (this.springMaterial) this.springMaterial.dispose();
     if (this.fragileMaterial) this.fragileMaterial.dispose();
+    if (this.coinMaterial) this.coinMaterial.dispose();
+    if (this.boostMaterial) this.boostMaterial.dispose();
     if (this.finishMaterial) this.finishMaterial.dispose();
 
     const diskTex = createThemeDiskTexture(this.currentThemeSeed, d);
@@ -501,6 +505,22 @@ export class HelixRenderer {
       emissiveIntensity: 0.36,
       metalness: 0.2,
       roughness: 0.18
+    });
+
+    this.coinMaterial = new THREE.MeshPhysicalMaterial({
+      color: EFFECT_TOKENS.coinBase,
+      emissive: EFFECT_TOKENS.coinEmissive,
+      emissiveIntensity: 0.52,
+      metalness: 0.55,
+      roughness: 0.22
+    });
+
+    this.boostMaterial = new THREE.MeshPhysicalMaterial({
+      color: EFFECT_TOKENS.boostBase,
+      emissive: EFFECT_TOKENS.boostEmissive,
+      emissiveIntensity: 0.6,
+      metalness: 0.35,
+      roughness: 0.16
     });
 
     this.finishMaterial = new THREE.MeshPhysicalMaterial({
@@ -644,7 +664,11 @@ export class HelixRenderer {
         ? this.springMaterial
         : slice.kind === 'fragile'
           ? this.fragileMaterial
-          : slice.kind === 'finish'
+          : slice.kind === 'coin'
+            ? this.coinMaterial
+            : slice.kind === 'boost'
+              ? this.boostMaterial
+              : slice.kind === 'finish'
             ? this.finishMaterial
             : this.safeMaterial;
 

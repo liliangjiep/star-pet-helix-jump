@@ -167,7 +167,9 @@ function buildSingleLayer(params: BuildLayerParams): TowerLayer {
   // 每层划分 12 个等分扇区（每块 30 度）
   const SEGMENTS = 12;
   const segArc = TWO_PI / SEGMENTS;
-  const slots: Array<'empty' | 'safe' | 'danger' | 'spring' | 'fragile'> = new Array(SEGMENTS).fill('safe');
+  const slots: Array<'empty' | 'safe' | 'danger' | 'spring' | 'fragile' | 'coin' | 'boost'> = new Array(SEGMENTS).fill(
+    'safe'
+  );
 
   // 第 0 层：安全起步层，小球初始位于 90°（3号位）安全踏板弹跳，缺口开在 6~8 号位（一眼可见）
   if (isFirst) {
@@ -229,15 +231,16 @@ function buildSingleLayer(params: BuildLayerParams): TowerLayer {
     slots[(gapStart2 + 1) % SEGMENTS] = 'empty';
   }
 
-  // 危险块密度随关卡 + 深度明显攀升：热身 1~2 块 -> 中段 2~4 块 -> 冲刺高压 4~7 块
+  // 危险块密度随关卡 + 深度平滑渐进攀升：第1-2关温和上手 -> 中期逐步加密 -> 高阶冲刺压迫感拉满
   const stageDanger = isSprintZone ? 3 : isMidZone ? 2 : 1;
+  const levelRamp = level <= 2 ? 0 : level <= 8 ? Math.floor((level - 1) * 0.45) : Math.min(5, 3 + Math.floor((level - 8) * 0.12));
   const rawDanger = isNarrowCorridor
-    ? 5
+    ? Math.min(7, 4 + Math.floor(level / 8))
     : level === 1
-      ? index >= 3
-        ? stageDanger + (rand() < 0.45 ? 1 : 0)
+      ? index >= 4
+        ? Math.min(2, stageDanger)
         : 0
-      : Math.min(7, stageDanger + Math.floor(level * 0.45));
+      : Math.min(8, stageDanger + levelRamp);
   const dangerCount = Math.max(0, rawDanger - assistLevel);
 
   let placedDanger = 0;
@@ -277,8 +280,8 @@ function buildSingleLayer(params: BuildLayerParams): TowerLayer {
     }
   }
 
-  // 弹簧跳板（约 9% 概率出现）
-  if (index >= 4 && rand() < 0.09) {
+  // 弹簧跳板（约 8% 概率出现）
+  if (index >= 4 && rand() < 0.08) {
     const safeIndices = slots
       .map((s, i) => (s === 'safe' ? i : -1))
       .filter((i) => i >= 0);
@@ -288,28 +291,54 @@ function buildSingleLayer(params: BuildLayerParams): TowerLayer {
     }
   }
 
+  // 【趣味新机关 4：金币狂欢层】（第2关起每11层或中段8%概率出现：整层安全区变金色金币板，穿层爆发 +15 金币雨！）
+  let isCoinFeverLayer = false;
+  if (level >= 2 && !isNarrowCorridor && index >= 5 && (index % 11 === 6 || rand() < 0.07)) {
+    let converted = 0;
+    for (let k = 0; k < SEGMENTS; k++) {
+      if (slots[k] === 'safe') {
+        slots[k] = 'coin';
+        converted++;
+      }
+    }
+    if (converted > 0) isCoinFeverLayer = true;
+  }
+
+  // 【趣味新机关 5：加速传送环】（第3关起非金币层约8%概率出现：踩中直接无敌下穿3层 + 狂热充能+40%！）
+  let isBoostRingLayer = false;
+  if (level >= 3 && !isCoinFeverLayer && !isNarrowCorridor && index >= 6 && rand() < 0.085) {
+    const safeIndices = slots
+      .map((s, i) => (s === 'safe' ? i : -1))
+      .filter((i) => i >= 0);
+    if (safeIndices.length >= 2) {
+      const pick = safeIndices[Math.floor(rand() * safeIndices.length)];
+      slots[pick] = 'boost';
+      isBoostRingLayer = true;
+    }
+  }
+
   // 动态旋转 + 【好玩新机制 3：变速反转机关层（每2.6秒突然反转方向！）】
   let spinSpeed = 0;
   let isReverseSpin = false;
   const spinChance =
     level === 1
       ? isSprintZone
-        ? 0.4
+        ? 0.35
         : 0
       : isSprintZone
-        ? Math.min(0.82, 0.4 + level * 0.06)
+        ? Math.min(0.88, 0.38 + level * 0.05)
         : isMidZone
-          ? Math.min(0.5, 0.18 + level * 0.04)
-          : 0.1;
+          ? Math.min(0.6, 0.16 + level * 0.035)
+          : Math.min(0.25, level * 0.02);
 
-  if (index > 3 && rand() < spinChance) {
+  if (index > 3 && (isCoinFeverLayer || rand() < spinChance)) {
     const dir = index % 2 === 0 ? 1 : -1;
     const speedMag =
-      (0.5 + Math.min(0.95, level * 0.06) + (isSprintZone ? 0.28 : 0)) *
+      (0.45 + Math.min(1.25, level * 0.055) + (isSprintZone ? 0.32 : 0)) *
       (assistLevel ? 0.68 : 1);
     spinSpeed = dir * speedMag;
     // 第3关起或 Boss 关冲刺段触发变速反转层
-    if ((level >= 3 || isBonusLevel) && isSprintZone && rand() < 0.42) {
+    if ((level >= 3 || isBonusLevel) && isSprintZone && rand() < Math.min(0.65, 0.35 + level * 0.02)) {
       isReverseSpin = true;
     }
   }
@@ -328,6 +357,8 @@ function buildSingleLayer(params: BuildLayerParams): TowerLayer {
     spinOffset: 0,
     isReverseSpin,
     isNarrowCorridor,
+    isCoinFeverLayer,
+    isBoostRingLayer,
     hasShieldPickup,
     shieldAngle,
     shieldCollected: false,
@@ -337,7 +368,7 @@ function buildSingleLayer(params: BuildLayerParams): TowerLayer {
 
 /** 将相邻同类型扇区合并为连续圆弧，减少渲染 DrawCall 与网格数 */
 function compressSlotsToSlices(
-  slots: Array<'empty' | 'safe' | 'danger' | 'spring' | 'fragile'>,
+  slots: Array<'empty' | 'safe' | 'danger' | 'spring' | 'fragile' | 'coin' | 'boost'>,
   segArc: number
 ): PlatformSlice[] {
   const slices: PlatformSlice[] = [];

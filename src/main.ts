@@ -2,7 +2,7 @@ import './styles.css';
 import { ECONOMY } from './core/economy';
 import { HelixGameEngine } from './core/gameEngine';
 import { ProgressionManager } from './core/progression';
-import { GameMode } from './core/types';
+import { GameMode, PreRunBuffType } from './core/types';
 import { createPlatformAdapter, ENABLE_ADS } from './platform/createPlatformAdapter';
 import { WebAdapter } from './platform/WebAdapter';
 import { HelixRenderer } from './renderer/HelixRenderer';
@@ -37,6 +37,14 @@ const engine = new HelixGameEngine(progression, {
       sound.playSmash();
       if (progression.data.settings.vibrateEnabled) platform.vibrateShort('heavy');
       ui.showToast('护盾生效，成功抵挡一次致命撞击');
+    } else if (kind === 'boostRing') {
+      sound.playPowerUp();
+      if (progression.data.settings.vibrateEnabled) platform.vibrateShort('heavy');
+      ui.showToast('加速传送环！无敌冲穿 3 层 + 狂热 +40%');
+    } else if (kind === 'coinFever') {
+      sound.playVictory();
+      if (progression.data.settings.vibrateEnabled) platform.vibrateShort('medium');
+      ui.showToast('金币狂欢层！爆发 +15 金币雨');
     } else {
       sound.playBounce();
       renderer.addBounceSplatter(layerIndex, engine);
@@ -93,7 +101,7 @@ renderer = new HelixRenderer(
 
 function startMode(
   mode: GameMode,
-  opts?: { trialThemeId?: string; trialSkinId?: string; startWithFever?: boolean }
+  opts?: { trialThemeId?: string; trialSkinId?: string; startWithFever?: boolean; preRunBuffs?: PreRunBuffType[] }
 ): void {
   ui.resetRunFlags();
 
@@ -111,6 +119,7 @@ function startMode(
     trialThemeId: opts?.trialThemeId,
     trialSkinId: opts?.trialSkinId,
     startWithFever: opts?.startWithFever,
+    preRunBuffs: opts?.preRunBuffs,
     friendMarkers
   });
 

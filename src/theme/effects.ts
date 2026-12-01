@@ -14,16 +14,24 @@ export const EFFECT_TOKENS = {
   springEmissive: '#78350F',
   fragileBase: '#7DD3FC',
   fragileEmissive: '#0369A1',
+  coinBase: '#EAB308',
+  coinEmissive: '#713F12',
+  boostBase: '#06B6D4',
+  boostEmissive: '#164E63',
   finishBase: '#10B981',
   finishEmissive: '#065F46',
 
-  /** 角色光效层（盾牌 / 火球 / 狂热 / 冰冻） */
+  /** 角色光效层（盾牌 / 火球 / 狂热 / 冰冻 / 满星觉醒 / 特效拖尾） */
   shieldShell: '#38BDF8',
   shieldEmissive: '#0284C7',
   fireballHalo: '#F97316',
   feverHalo: '#EC4899',
+  awakenHalo: '#FACC15',
   freezeTint: '#38BDF8',
   smashBurst: '#FBBF24',
+  trailSakura: '#F472B6',
+  trailRainbow: '#A855F7',
+  trailThunder: '#38BDF8',
 
   /** 接触阴影与光源基础色 */
   contactShadowCore: 'rgba(6, 9, 18, 0.92)',

@@ -1,12 +1,24 @@
 import { SIGN_IN_REWARDS, SKINS, THEMES } from './catalog';
 import {
+  DAILY_TASK_DEFS,
   ECONOMY,
   getMonumentCoinCost,
   getMonumentStardustCost,
   getSkinCoinCost,
-  getThemeCoinCost
+  getSkinStarUpgradeCost,
+  getThemeCoinCost,
+  PRE_RUN_BUFFS,
+  TRAIL_EFFECTS
 } from './economy';
-import { AdScene, PlayerSaveData } from './types';
+import {
+  AdScene,
+  BlindBoxPullEntry,
+  DailyTaskItemState,
+  DailyTaskKey,
+  PlayerSaveData,
+  PreRunBuffType,
+  TrailEffectId
+} from './types';
 import { IPlatformAdapter } from '../platform/IPlatformAdapter';
 
 const SAVE_KEY = 'helix_star_jump_save_v1';
@@ -68,6 +80,18 @@ export function createDefaultSave(): PlayerSaveData {
       drill: 2,
       shield: 2
     },
+    skinStars: { pet_cat: 1 },
+    starShards: 0,
+    totalBlindBoxPulls: 0,
+    unlockedTrailIds: ['starlight'],
+    selectedTrailId: 'starlight',
+    dailyTaskDate: getTodayString(),
+    dailyTasks: {
+      play_2: { progress: 0, claimed: false },
+      fireball_2: { progress: 0, claimed: false },
+      use_item_1: { progress: 0, claimed: false },
+      score_800: { progress: 0, claimed: false }
+    },
     settings: {
       soundEnabled: true,
       vibrateEnabled: true,
@@ -97,6 +121,10 @@ export class ProgressionManager {
       ...def,
       ...raw,
       items: { ...def.items, ...(raw.items ?? {}) },
+      skinStars: { ...def.skinStars, ...(raw.skinStars ?? {}) },
+      unlockedTrailIds: Array.from(new Set<TrailEffectId>(['starlight', ...(raw.unlockedTrailIds ?? [])])),
+      selectedTrailId: raw.selectedTrailId ?? 'starlight',
+      dailyTasks: { ...def.dailyTasks, ...(raw.dailyTasks ?? {}) },
       dailyAdSceneCounts: { ...(raw.dailyAdSceneCounts ?? {}) },
       settings: { ...def.settings, ...(raw.settings ?? {}) },
       adUnlockProgress: { ...(raw.adUnlockProgress ?? {}) },
@@ -435,5 +463,201 @@ export class ProgressionManager {
 
   public isDailyCompletedToday(): boolean {
     return this.data.dailyCompletedDates.includes(getTodayString());
+  }
+
+  /** ==================== 萌宠 1★→5★ 升星觉醒系统 ==================== */
+  public getSkinStar(skinId: string): number {
+    if (!this.data.unlockedSkinIds.includes(skinId)) return 0;
+    return Math.max(1, Math.min(5, this.data.skinStars[skinId] ?? 1));
+  }
+
+  public upgradeSkinStar(skinId: string): { ok: boolean; newStar: number; message: string } {
+    if (!this.data.unlockedSkinIds.includes(skinId)) {
+      return { ok: false, newStar: 0, message: '请先解锁该角色' };
+    }
+    const cur = this.getSkinStar(skinId);
+    if (cur >= 5) {
+      return { ok: false, newStar: 5, message: '已达满星觉醒 (5★)' };
+    }
+    const req = getSkinStarUpgradeCost(cur, this.data.starShards);
+    if (this.data.coins < req.coins) {
+      return { ok: false, newStar: cur, message: `金币不足（需 ${req.coins} 金币）` };
+    }
+    this.data.coins -= req.coins;
+    this.data.starShards = Math.max(0, this.data.starShards - req.shardsUsed);
+    const next = cur + 1;
+    this.data.skinStars[skinId] = next;
+    this.save();
+    return {
+      ok: true,
+      newStar: next,
+      message: next === 5 ? '满星觉醒成功！解锁金色光环与满级加成' : `升星成功！当前 ${next}★`
+    };
+  }
+
+  /** ==================== 星际盲盒机（单抽 300 / 十连 2700 保底） ==================== */
+  public pullBlindBox(count: 1 | 10): {
+    ok: boolean;
+    message: string;
+    results: BlindBoxPullEntry[];
+    shardsGained: number;
+  } {
+    const cost = count === 10 ? ECONOMY.BLIND_BOX_TEN_COST : ECONOMY.BLIND_BOX_SINGLE_COST;
+    if (this.data.coins < cost) {
+      return { ok: false, message: `金币不足 ${cost}`, results: [], shardsGained: 0 };
+    }
+    this.data.coins -= cost;
+    this.data.totalBlindBoxPulls += count;
+
+    const poolSkins = SKINS.filter((s) => s.id !== 'pet_cat' && s.unlockType !== 'signin');
+    const highRaritySkins = poolSkins.filter((s) => s.rarity === 'SR' || s.rarity === 'SSR');
+    const results: BlindBoxPullEntry[] = [];
+    let shardsGained = 0;
+    let gotHigh = false;
+
+    for (let i = 0; i < count; i++) {
+      const forceHigh = count === 10 && i === 9 && !gotHigh;
+      const r = Math.random();
+      if (forceHigh || r < 0.34) {
+        const list = forceHigh ? highRaritySkins : poolSkins;
+        const pick = list[Math.floor(Math.random() * list.length)];
+        if (pick.rarity === 'SR' || pick.rarity === 'SSR') gotHigh = true;
+
+        if (!this.data.unlockedSkinIds.includes(pick.id)) {
+          this.data.unlockedSkinIds.push(pick.id);
+          this.data.skinStars[pick.id] = 1;
+          results.push({ kind: 'skin_new', label: `新角色·${pick.name}`, rarity: pick.rarity });
+        } else {
+          const shard = pick.rarity === 'SSR' ? 30 : pick.rarity === 'SR' ? 20 : 12;
+          this.data.starShards += shard;
+          shardsGained += shard;
+          results.push({ kind: 'skin_shard', label: `${pick.name}→${shard}碎片`, rarity: pick.rarity });
+        }
+      } else if (r < 0.7) {
+        const star = 35 + Math.floor(Math.random() * 25);
+        this.data.stardust += star;
+        results.push({ kind: 'stardust', label: `${star} 星尘`, rarity: 'R' });
+      } else {
+        const c = r > 0.9 ? 180 : 90;
+        this.data.coins += c;
+        results.push({ kind: 'coins', label: `${c} 金币`, rarity: r > 0.9 ? 'SR' : 'R' });
+      }
+    }
+
+    this.save();
+    const newSkins = results.filter((x) => x.kind === 'skin_new').map((x) => x.label);
+    const summary =
+      newSkins.length > 0
+        ? `欧气爆发！获得 ${newSkins.slice(0, 2).join('、')}`
+        : shardsGained > 0
+          ? `抽到 ${shardsGained} 星辉碎片与星尘补给`
+          : `抽中 ${results[0]?.label ?? '星际补给'}`;
+    return { ok: true, message: summary, results, shardsGained };
+  }
+
+  /** ==================== 独立特效外观（下坠拖尾 & 碎盘特效） ==================== */
+  public isTrailUnlocked(id: TrailEffectId): boolean {
+    return this.data.unlockedTrailIds.includes(id);
+  }
+
+  public buyOrSelectTrail(id: TrailEffectId): { ok: boolean; message: string } {
+    const spec = TRAIL_EFFECTS.find((t) => t.id === id);
+    if (!spec) return { ok: false, message: '特效不存在' };
+    if (this.isTrailUnlocked(id)) {
+      this.data.selectedTrailId = id;
+      this.save();
+      return { ok: true, message: `已装备特效：${spec.name}` };
+    }
+    if (this.data.coins < spec.cost) {
+      return { ok: false, message: `金币不足（需 ${spec.cost} 金币）` };
+    }
+    this.data.coins -= spec.cost;
+    this.data.unlockedTrailIds.push(id);
+    this.data.selectedTrailId = id;
+    this.save();
+    return { ok: true, message: `已解锁并装备：${spec.name}` };
+  }
+
+  /** ==================== 局前祝福 Buff 购买 ==================== */
+  public purchasePreRunBuffs(buffIds: PreRunBuffType[]): {
+    ok: boolean;
+    totalCost: number;
+    message: string;
+  } {
+    const unique = Array.from(new Set(buffIds));
+    let totalCost = 0;
+    for (const id of unique) {
+      const spec = PRE_RUN_BUFFS.find((b) => b.id === id);
+      if (spec) totalCost += spec.cost;
+    }
+    if (totalCost === 0) return { ok: true, totalCost: 0, message: '' };
+    if (this.data.coins < totalCost) {
+      return { ok: false, totalCost, message: `金币不足（所选局前 Buff 共需 ${totalCost} 金币）` };
+    }
+    this.data.coins -= totalCost;
+    this.save();
+    return { ok: true, totalCost, message: `已消耗 ${totalCost} 金币激活局前祝福` };
+  }
+
+  /** ==================== 每日任务系统 ==================== */
+  private syncDailyTasks(): void {
+    const today = getTodayString();
+    if (this.data.dailyTaskDate !== today) {
+      this.data.dailyTaskDate = today;
+      this.data.dailyTasks = {
+        play_2: { progress: 0, claimed: false },
+        fireball_2: { progress: 0, claimed: false },
+        use_item_1: { progress: 0, claimed: false },
+        score_800: { progress: 0, claimed: false }
+      };
+    }
+  }
+
+  public getDailyTasks(): Array<{
+    key: DailyTaskKey;
+    title: string;
+    progress: number;
+    target: number;
+    rewardCoins: number;
+    rewardStardust: number;
+    done: boolean;
+    claimed: boolean;
+  }> {
+    this.syncDailyTasks();
+    return DAILY_TASK_DEFS.map((def) => {
+      const st: DailyTaskItemState = this.data.dailyTasks[def.key] ?? { progress: 0, claimed: false };
+      return {
+        ...def,
+        progress: Math.min(def.target, st.progress),
+        done: st.progress >= def.target,
+        claimed: st.claimed
+      };
+    });
+  }
+
+  public recordDailyTask(key: DailyTaskKey, amount: number, isMaxMode = false): void {
+    this.syncDailyTasks();
+    const cur = this.data.dailyTasks[key] ?? { progress: 0, claimed: false };
+    cur.progress = isMaxMode ? Math.max(cur.progress, amount) : cur.progress + amount;
+    this.data.dailyTasks[key] = cur;
+    this.save();
+  }
+
+  public claimDailyTask(key: DailyTaskKey): { ok: boolean; message: string } {
+    this.syncDailyTasks();
+    const def = DAILY_TASK_DEFS.find((d) => d.key === key);
+    const st = this.data.dailyTasks[key];
+    if (!def || !st || st.claimed || st.progress < def.target) {
+      return { ok: false, message: '任务尚未完成或已领取' };
+    }
+    st.claimed = true;
+    this.data.coins += def.rewardCoins;
+    this.data.stardust += def.rewardStardust;
+    this.save();
+    return { ok: true, message: `领取成功：+${def.rewardCoins} 金币、+${def.rewardStardust} 星尘` };
+  }
+
+  public hasClaimableDailyTask(): boolean {
+    return this.getDailyTasks().some((t) => t.done && !t.claimed);
   }
 }

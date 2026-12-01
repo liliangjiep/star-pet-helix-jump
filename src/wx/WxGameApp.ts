@@ -3,12 +3,15 @@ import {
   ECONOMY,
   getMonumentScoreBonusRate,
   getSkinCoinCost,
-  getThemeCoinCost
+  getSkinStarUpgradeCost,
+  getThemeCoinCost,
+  PRE_RUN_BUFFS,
+  TRAIL_EFFECTS
 } from '../core/economy';
 import { HelixGameEngine } from '../core/gameEngine';
 import { getChapterInfo } from '../core/levelGenerator';
 import { ProgressionManager } from '../core/progression';
-import { ActiveItemType, GameMode, PlatformSlice, TowerLayer } from '../core/types';
+import { ActiveItemType, GameMode, PlatformSlice, PreRunBuffType, TowerLayer } from '../core/types';
 import { ENABLE_ADS } from '../platform/createPlatformAdapter';
 import { WechatAdapter } from '../platform/WechatAdapter';
 import { EFFECT_TOKENS } from '../theme/effects';
@@ -55,7 +58,7 @@ interface BurstParticle {
   maxLife: number;
 }
 
-type WxModal = null | 'themes' | 'skins' | 'signin' | 'wheel' | 'monument' | 'rank';
+type WxModal = null | 'themes' | 'skins' | 'trails' | 'blindbox' | 'tasks' | 'signin' | 'wheel' | 'monument' | 'rank';
 
 const TWO_PI = Math.PI * 2;
 const HEALTH_NOTICE =
@@ -80,6 +83,8 @@ export class WxGameApp {
   private activeModal: WxModal = null;
   private skinPage: 0 | 1 = 0;
   private rankTab: 'friends' | 'group' = 'friends';
+  private selectedBuffs: Set<PreRunBuffType> = new Set();
+  private lastBlindBoxSummary = '单抽 300 币 · 十连 2700 币保底 SR/SSR';
   private hitButtons: HitButton[] = [];
   private particles: BurstParticle[] = [];
   private landingGlowLife = 0;
@@ -146,9 +151,20 @@ export class WxGameApp {
           this.vibrate('heavy');
           this.shakeTime = 0.16;
           this.showToast('护盾生效，成功抵挡一次致命撞击');
+        } else if (kind === 'boostRing') {
+          this.sound.play('powerup');
+          this.vibrate('heavy');
+          this.shakeTime = 0.14;
+          this.spawnBurst(this.width / 2, this.worldYToScreenY(this.engine.ballY - 0.3), EFFECT_TOKENS.boostBase, 14);
+          this.showToast('加速传送环！无敌冲穿 3 层 + 狂热 +40%');
+        } else if (kind === 'coinFever') {
+          this.sound.play('victory');
+          this.vibrate('medium');
+          this.spawnBurst(this.width / 2, this.worldYToScreenY(this.engine.ballY - 0.3), EFFECT_TOKENS.coinBase, 14);
+          this.showToast('金币狂欢层！爆发 +15 金币雨');
         } else {
           this.sound.play('bounce');
-          this.spawnBurst(this.width / 2, this.worldYToScreenY(this.engine.ballY - 0.3), this.derived.fxAccent, 5);
+          this.spawnBurst(this.width / 2, this.worldYToScreenY(this.engine.ballY - 0.3), this.getTrailBurstColor(), 5);
         }
       },
       onLayerPass: (_layer, _combo, isFireball, isFever) => {
@@ -187,6 +203,10 @@ export class WxGameApp {
       onGameOver: (snap) => {
         this.sound.play('fail');
         this.platform.submitScoreToLeaderboard(snap.score, this.progression.data.currentLevel);
+      },
+      onFriendSurpassed: (name) => {
+        this.spawnBurst(this.width / 2, this.height * 0.34, EFFECT_TOKENS.awakenHalo, 14);
+        this.showToast(`太强了！已超越好友 ${name}`);
       }
     });
 
@@ -293,10 +313,28 @@ export class WxGameApp {
     }
   }
 
+  private getTrailBurstColor(): string {
+    const t = this.progression.data.selectedTrailId;
+    if (t === 'sakura') return EFFECT_TOKENS.trailSakura;
+    if (t === 'rainbow') return EFFECT_TOKENS.trailRainbow;
+    if (t === 'thunder') return EFFECT_TOKENS.trailThunder;
+    return this.derived.fxAccent;
+  }
+
   private startRun(mode: GameMode): void {
+    const buffList = Array.from(this.selectedBuffs);
+    if (buffList.length > 0) {
+      const paid = this.progression.purchasePreRunBuffs(buffList);
+      if (!paid.ok) {
+        this.showToast(paid.message);
+        return;
+      }
+      if (paid.message) this.showToast(paid.message);
+      this.selectedBuffs.clear();
+    }
     this.activeModal = null;
     this.derived = deriveThemeTokens(this.progression.data.selectedThemeId);
-    this.engine.startRun({ mode });
+    this.engine.startRun({ mode, preRunBuffs: buffList });
     this.cameraY = this.engine.ballY + 2.2;
     this.syncAuthButton();
   }
@@ -678,6 +716,8 @@ export class WxGameApp {
     if (slice.isHazard) return EFFECT_TOKENS.hazardBase;
     if (slice.kind === 'spring') return EFFECT_TOKENS.springBase;
     if (slice.kind === 'fragile') return EFFECT_TOKENS.fragileBase;
+    if (slice.kind === 'coin') return EFFECT_TOKENS.coinBase;
+    if (slice.kind === 'boost') return EFFECT_TOKENS.boostBase;
     if (slice.kind === 'finish') return EFFECT_TOKENS.finishBase;
     return this.derived.diskAlbedo;
   }
@@ -732,15 +772,18 @@ export class WxGameApp {
     ctx.translate(cx, footY);
     ctx.scale(sx, sy);
 
-    // 护盾或狂热光环
-    if (snap.hasShield || snap.isFeverActive || snap.isFireball) {
+    // 护盾 / 狂热 / 火球 / 5★满星觉醒专属金色光环
+    const starLv = this.progression.getSkinStar(skin.id);
+    if (snap.hasShield || snap.isFeverActive || snap.isFireball || starLv >= 5) {
       ctx.save();
       ctx.strokeStyle = snap.isFeverActive
         ? EFFECT_TOKENS.feverHalo
         : snap.isFireball
           ? EFFECT_TOKENS.fireballHalo
-          : EFFECT_TOKENS.shieldShell;
-      ctx.lineWidth = 3;
+          : snap.hasShield
+            ? EFFECT_TOKENS.shieldShell
+            : EFFECT_TOKENS.awakenHalo;
+      ctx.lineWidth = starLv >= 5 && !snap.hasShield ? 2.5 : 3;
       ctx.beginPath();
       ctx.ellipse(0, -34, 34, 42, 0, 0, TWO_PI);
       ctx.stroke();
@@ -930,37 +973,70 @@ export class WxGameApp {
     ctx.font = `bold 12px ${VISUAL_CONSTANTS.fontFamily}`;
     ctx.fillText(`${chapter.title} ｜ ${getThemeById(save.selectedThemeId).name}`, cx, 188);
 
-    // 左侧功能栏
+    // 左侧功能栏（4 项：主题馆 / 萌宠馆 / 特效馆 / 7日签到）
     const dockItems: Array<{ label: string; modal: WxModal }> = [
       { label: '主题馆', modal: 'themes' },
       { label: '萌宠馆', modal: 'skins' },
+      { label: '特效馆', modal: 'trails' },
       { label: '7日签到', modal: 'signin' }
     ];
     dockItems.forEach((d, i) => {
-      this.drawButton(ctx, 14, 218 + i * 50, 74, 40, d.label, 'neutral', () => {
+      this.drawButton(ctx, 14, 210 + i * 48, 76, 38, d.label, 'neutral', () => {
         this.activeModal = d.modal;
       });
     });
 
-    // 右侧功能栏
-    const rightItems: Array<{ label: string; action: () => void }> = [
+    // 右侧功能栏（4 项：星际盲盒 / 每日任务 / 好友排行 / 纪念塔）
+    const hasTaskRedDot = this.progression.hasClaimableDailyTask();
+    const rightItems: Array<{ label: string; sem: 'neutral' | 'reward'; action: () => void }> = [
+      { label: '星际盲盒', sem: 'reward', action: () => (this.activeModal = 'blindbox') },
+      { label: hasTaskRedDot ? '任务·可领' : '每日任务', sem: hasTaskRedDot ? 'reward' : 'neutral', action: () => (this.activeModal = 'tasks') },
       {
         label: '好友排行',
+        sem: 'neutral',
         action: () => {
           this.activeModal = 'rank';
           this.platform.requestOpenDataRank('friends');
         }
       },
-      { label: '幸运转盘', action: () => (this.activeModal = 'wheel') },
-      { label: `纪念塔Lv${save.monumentLevel}`, action: () => (this.activeModal = 'monument') }
+      { label: `纪念塔Lv${save.monumentLevel}`, sem: 'neutral', action: () => (this.activeModal = 'monument') }
     ];
     rightItems.forEach((r, i) => {
-      this.drawButton(ctx, this.width - 96, 218 + i * 50, 82, 40, r.label, 'neutral', r.action);
+      this.drawButton(ctx, this.width - 98, 210 + i * 48, 84, 38, r.label, r.sem, r.action);
+    });
+
+    // 底部：局前祝福 Buff 勾选条（开局护盾 / 跳5层 / 狂热+50% / 得分+30%）
+    const bottomBase = this.height - 178;
+    const buffY = bottomBase - 44;
+    const buffGap = 6;
+    const buffW = (this.width - 40 - buffGap * 3) / 4;
+    PRE_RUN_BUFFS.forEach((b, idx) => {
+      const bx = 20 + idx * (buffW + buffGap);
+      const active = this.selectedBuffs.has(b.id);
+      this.drawButton(
+        ctx,
+        bx,
+        buffY,
+        buffW,
+        34,
+        `${b.shortLabel.slice(0, 4)} ${b.cost}`,
+        active ? 'reward' : 'neutral',
+        () => {
+          if (active) {
+            this.selectedBuffs.delete(b.id);
+          } else {
+            this.selectedBuffs.add(b.id);
+            this.showToast(`已选局前祝福：${b.name}（开局扣 ${b.cost} 币）`);
+          }
+        }
+      );
     });
 
     // 底部核心模式按钮（严格 3 语义纯色）
-    const bottomBase = this.height - 178;
-    this.drawButton(ctx, 20, bottomBase, this.width - 40, 48, `开始第 ${save.currentLevel} 关`, 'primary', () => {
+    const buffCost = PRE_RUN_BUFFS.filter((b) => this.selectedBuffs.has(b.id)).reduce((s, b) => s + b.cost, 0);
+    const startText =
+      buffCost > 0 ? `开始第 ${save.currentLevel} 关（含祝福 ${buffCost}币）` : `开始第 ${save.currentLevel} 关`;
+    this.drawButton(ctx, 20, bottomBase, this.width - 40, 48, startText, 'primary', () => {
       this.startRun('level');
     });
 
@@ -1195,39 +1271,150 @@ export class WxGameApp {
         ctx.fillStyle = SURFACE_TOKENS.textPrimary;
         ctx.font = `bold 14px ${VISUAL_CONSTANTS.fontFamily}`;
         ctx.fillText(s.name, cx + 44, cy + 22);
-        ctx.fillStyle = SURFACE_TOKENS.textMuted;
+
+        const starLv = this.progression.getSkinStar(s.id);
+        ctx.fillStyle = unlocked ? ICON_TOKENS.trophyGold : SURFACE_TOKENS.textMuted;
         ctx.font = `400 11px ${VISUAL_CONSTANTS.fontFamily}`;
-        ctx.fillText(s.passiveText.slice(0, 11), cx + 10, cy + 48);
+        ctx.fillText(
+          unlocked ? `${'★'.repeat(starLv)}${'☆'.repeat(5 - starLv)} · ${s.passiveText.slice(0, 7)}` : s.passiveText.slice(0, 12),
+          cx + 10,
+          cy + 48
+        );
 
         const cost = getSkinCoinCost(s.id, s.unlockType, s.unlockTarget);
         const isSigninSkin = s.unlockType === 'signin';
         const isWheelSkin = s.unlockType === 'wheel';
-        const btnText = equipped
-          ? '出战中'
-          : unlocked
-            ? '选择出战'
-            : isSigninSkin
-              ? `签到${s.unlockTarget}天领`
-              : isWheelSkin
-                ? '转盘抽奖领'
-                : `${cost}币解锁`;
-        this.drawButton(ctx, cx + 10, cy + 68, cw - 20, 32, btnText, equipped ? 'neutral' : unlocked ? 'primary' : 'reward', () => {
-          if (unlocked) {
+        if (unlocked) {
+          const halfBw = (cw - 24) / 2;
+          this.drawButton(ctx, cx + 10, cy + 68, halfBw, 32, equipped ? '出战中' : '出战', equipped ? 'neutral' : 'primary', () => {
             this.progression.data.selectedSkinId = s.id;
             this.progression.save();
             this.showToast(`已出战：${s.name}`);
-          } else if (isSigninSkin) {
-            this.activeModal = 'signin';
-            this.showToast(`累计签到 ${s.unlockTarget} 天免费领取 ${s.name}`);
-          } else if (isWheelSkin) {
-            this.activeModal = 'wheel';
-            this.showToast(`前往每日幸运转盘抽取 ${s.name}`);
-          } else if (this.progression.buySkinWithCoins(s.id, true)) {
-            this.showToast(`已解锁并出战：${s.name}`);
-          } else {
-            this.showToast(`金币不足（需 ${cost} 金币）`);
+          });
+          const upReq = getSkinStarUpgradeCost(starLv, this.progression.data.starShards);
+          const upLabel = starLv >= 5 ? '满星5★' : `升星${upReq.coins}`;
+          this.drawButton(ctx, cx + 14 + halfBw, cy + 68, halfBw, 32, upLabel, starLv >= 5 ? 'neutral' : 'reward', () => {
+            const res = this.progression.upgradeSkinStar(s.id);
+            this.showToast(res.message);
+          });
+        } else {
+          const btnText = isSigninSkin ? `签到${s.unlockTarget}天领` : isWheelSkin ? '转盘抽奖领' : `${cost}币解锁`;
+          this.drawButton(ctx, cx + 10, cy + 68, cw - 20, 32, btnText, 'reward', () => {
+            if (isSigninSkin) {
+              this.activeModal = 'signin';
+              this.showToast(`累计签到 ${s.unlockTarget} 天免费领取 ${s.name}`);
+            } else if (isWheelSkin) {
+              this.activeModal = 'wheel';
+              this.showToast(`前往每日幸运转盘抽取 ${s.name}`);
+            } else if (this.progression.buySkinWithCoins(s.id, true)) {
+              this.showToast(`已解锁并出战：${s.name}`);
+            } else {
+              this.showToast(`金币不足（需 ${cost} 金币）`);
+            }
+          });
+        }
+      });
+    } else if (this.activeModal === 'trails') {
+      const { x, y, w } = this.drawModalFrame(ctx, '独立特效外观馆', 380, true);
+      TRAIL_EFFECTS.forEach((tr, idx) => {
+        const ty = y + 60 + idx * 74;
+        const unlocked = this.progression.isTrailUnlocked(tr.id);
+        const equipped = this.progression.data.selectedTrailId === tr.id;
+        this.roundRect(ctx, x + 14, ty, w - 28, 64, 12);
+        ctx.fillStyle = SURFACE_TOKENS.bgCard;
+        ctx.fill();
+        ctx.strokeStyle = equipped ? this.derived.uiAccent : SURFACE_TOKENS.borderSubtle;
+        ctx.stroke();
+
+        ctx.fillStyle = SURFACE_TOKENS.textPrimary;
+        ctx.font = `bold 15px ${VISUAL_CONSTANTS.fontFamily}`;
+        ctx.fillText(tr.name, x + 26, ty + 26);
+        ctx.fillStyle = SURFACE_TOKENS.textMuted;
+        ctx.font = `400 12px ${VISUAL_CONSTANTS.fontFamily}`;
+        ctx.fillText(tr.desc, x + 26, ty + 48);
+
+        this.drawButton(
+          ctx,
+          x + w - 110,
+          ty + 16,
+          86,
+          32,
+          equipped ? '使用中' : unlocked ? '装备' : `${tr.cost}币`,
+          equipped ? 'neutral' : unlocked ? 'primary' : 'reward',
+          () => {
+            const res = this.progression.buyOrSelectTrail(tr.id);
+            this.showToast(res.message);
           }
-        });
+        );
+      });
+    } else if (this.activeModal === 'blindbox') {
+      const { x, y, w } = this.drawModalFrame(ctx, '星际盲盒机', 300, true);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = ICON_TOKENS.trophyGold;
+      ctx.font = `bold 15px ${VISUAL_CONSTANTS.fontFamily}`;
+      ctx.fillText(
+        `星辉碎片：${this.progression.data.starShards}（满20碎片升星享5折）`,
+        this.width / 2,
+        y + 84
+      );
+      ctx.fillStyle = SURFACE_TOKENS.textMuted;
+      ctx.font = `400 13px ${VISUAL_CONSTANTS.fontFamily}`;
+      ctx.fillText(this.lastBlindBoxSummary.slice(0, 26), this.width / 2, y + 118);
+
+      const hw = (w - 48) / 2;
+      this.drawButton(ctx, x + 18, y + 148, hw, 46, `单抽 (${ECONOMY.BLIND_BOX_SINGLE_COST}币)`, 'primary', () => {
+        const res = this.progression.pullBlindBox(1);
+        if (res.ok) {
+          this.lastBlindBoxSummary = res.message;
+          this.sound.play('victory');
+        }
+        this.showToast(res.message);
+      });
+      this.drawButton(ctx, x + 30 + hw, y + 148, hw, 46, `十连抽 (${ECONOMY.BLIND_BOX_TEN_COST}币)`, 'reward', () => {
+        const res = this.progression.pullBlindBox(10);
+        if (res.ok) {
+          this.lastBlindBoxSummary = res.message;
+          this.sound.play('victory');
+        }
+        this.showToast(res.message);
+      });
+      this.drawButton(ctx, x + 18, y + 210, w - 36, 40, '前往每日幸运转盘', 'neutral', () => {
+        this.activeModal = 'wheel';
+      });
+      ctx.textAlign = 'left';
+    } else if (this.activeModal === 'tasks') {
+      const tasks = this.progression.getDailyTasks();
+      const { x, y, w } = this.drawModalFrame(ctx, '每日任务中心', 380, true);
+      tasks.forEach((t, idx) => {
+        const ty = y + 60 + idx * 74;
+        this.roundRect(ctx, x + 14, ty, w - 28, 64, 12);
+        ctx.fillStyle = SURFACE_TOKENS.bgCard;
+        ctx.fill();
+        ctx.strokeStyle = t.done && !t.claimed ? ICON_TOKENS.trophyGold : SURFACE_TOKENS.borderSubtle;
+        ctx.stroke();
+
+        ctx.fillStyle = SURFACE_TOKENS.textPrimary;
+        ctx.font = `bold 14px ${VISUAL_CONSTANTS.fontFamily}`;
+        ctx.fillText(`${t.title} (${t.progress}/${t.target})`, x + 24, ty + 26);
+        ctx.fillStyle = SURFACE_TOKENS.textMuted;
+        ctx.font = `400 12px ${VISUAL_CONSTANTS.fontFamily}`;
+        ctx.fillText(`奖励：+${t.rewardCoins} 金币  +${t.rewardStardust} 星尘`, x + 24, ty + 48);
+
+        this.drawButton(
+          ctx,
+          x + w - 102,
+          ty + 16,
+          78,
+          32,
+          t.claimed ? '已领取' : t.done ? '领取' : '进行中',
+          t.done && !t.claimed ? 'reward' : 'neutral',
+          () => {
+            if (!t.done || t.claimed) return;
+            const res = this.progression.claimDailyTask(t.key);
+            if (res.ok) this.sound.play('victory');
+            this.showToast(res.message);
+          }
+        );
       });
     } else if (this.activeModal === 'signin') {
       const { x, y, w } = this.drawModalFrame(ctx, '7 日登录豪礼', 320, true);

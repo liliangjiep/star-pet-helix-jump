@@ -3,12 +3,15 @@ import {
   ECONOMY,
   getMonumentScoreBonusRate,
   getSkinCoinCost,
-  getThemeCoinCost
+  getSkinStarUpgradeCost,
+  getThemeCoinCost,
+  PRE_RUN_BUFFS,
+  TRAIL_EFFECTS
 } from '../core/economy';
 import { HelixGameEngine } from '../core/gameEngine';
 import { getChapterInfo } from '../core/levelGenerator';
 import { ProgressionManager } from '../core/progression';
-import { ActiveItemType, GameMode, GameSnapshot } from '../core/types';
+import { ActiveItemType, DailyTaskKey, GameMode, GameSnapshot, PreRunBuffType, TrailEffectId } from '../core/types';
 import { IPlatformAdapter } from '../platform/IPlatformAdapter';
 import { ENABLE_ADS } from '../platform/createPlatformAdapter';
 import { createSkinPreviewDataUrl } from '../renderer/proceduralTextures';
@@ -18,6 +21,8 @@ import { ICONS } from './icons';
 type ActiveModal =
   | null
   | 'shop'
+  | 'blindbox'
+  | 'tasks'
   | 'rank'
   | 'signin'
   | 'wheel'
@@ -27,7 +32,10 @@ type ActiveModal =
   | 'ad_sim';
 
 export interface UIActions {
-  onStartMode: (mode: GameMode, opts?: { trialThemeId?: string; trialSkinId?: string; startWithFever?: boolean }) => void;
+  onStartMode: (
+    mode: GameMode,
+    opts?: { trialThemeId?: string; trialSkinId?: string; startWithFever?: boolean; preRunBuffs?: PreRunBuffType[] }
+  ) => void;
   onSelectTheme: (themeId: string) => void;
   onSelectSkin: (skinId: string) => void;
   onPause: () => void;
@@ -53,8 +61,10 @@ export class GameUI {
   private actions: UIActions;
 
   private activeModal: ActiveModal = null;
-  private shopTab: 'themes' | 'pets' | 'chars' = 'themes';
+  private shopTab: 'themes' | 'pets' | 'chars' | 'trails' = 'themes';
   private rankTab: 'friends' | 'group' | 'season' = 'friends';
+  private selectedBuffs: Set<PreRunBuffType> = new Set();
+  private lastBlindBoxSummary = '单抽 300 币 · 十连 2700 币保底 SR/SSR';
   private rewardTripled = false;
   private toastText = '';
   private toastTimer?: number;
@@ -136,8 +146,18 @@ export class GameUI {
   }
 
   public maybePromptTrialThenStart(mode: GameMode): void {
+    const buffList = Array.from(this.selectedBuffs);
+    if (buffList.length > 0) {
+      const paid = this.progression.purchasePreRunBuffs(buffList);
+      if (!paid.ok) {
+        this.showToast(paid.message);
+        return;
+      }
+      if (paid.message) this.showToast(paid.message);
+      this.selectedBuffs.clear();
+    }
     if (!ENABLE_ADS) {
-      this.actions.onStartMode(mode);
+      this.actions.onStartMode(mode, { preRunBuffs: buffList });
       return;
     }
     const lockedSkins = SKINS.filter((s) => !this.progression.isSkinUnlocked(s.id));
@@ -289,6 +309,10 @@ export class GameUI {
             ${ICONS.palette}
             <span>主题萌宠</span>
           </button>
+          <button class="dock-btn" data-action="open-blindbox">
+            ${ICONS.star}
+            <span>星际盲盒</span>
+          </button>
           <button class="dock-btn" data-action="open-signin">
             ${canSign ? '<span class="red-dot"></span>' : ''}
             ${ICONS.calendar}
@@ -302,6 +326,11 @@ export class GameUI {
         </div>
 
         <div class="side-dock right">
+          <button class="dock-btn" data-action="open-tasks">
+            ${this.progression.hasClaimableDailyTask() ? '<span class="red-dot"></span>' : ''}
+            ${ICONS.check}
+            <span>每日任务</span>
+          </button>
           <button class="dock-btn" data-action="open-rank">
             ${ICONS.trophy}
             <span>排行榜</span>
@@ -322,6 +351,12 @@ export class GameUI {
         </div>
 
         <div class="menu-bottom">
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px;">
+            ${PRE_RUN_BUFFS.map((b) => {
+              const active = this.selectedBuffs.has(b.id);
+              return `<button class="mini-btn ${active ? 'reward' : 'neutral'}" data-toggle-buff="${b.id}" style="font-size:11px;padding:6px 2px;">${b.shortLabel}<br/>${b.cost}币</button>`;
+            }).join('')}
+          </div>
           <button class="btn btn-primary" data-action="start-level">
             ${ICONS.play} 开始第 ${save.currentLevel} 关
           </button>
@@ -415,6 +450,8 @@ export class GameUI {
   private renderActiveModal(): string {
     if (!this.activeModal) return '';
     if (this.activeModal === 'shop') return this.renderShopModal();
+    if (this.activeModal === 'blindbox') return this.renderBlindBoxModal();
+    if (this.activeModal === 'tasks') return this.renderTasksModal();
     if (this.activeModal === 'rank') return this.renderRankModal();
     if (this.activeModal === 'signin') return this.renderSignInModal();
     if (this.activeModal === 'wheel') return this.renderWheelModal();
@@ -475,7 +512,7 @@ export class GameUI {
           </div>
         `;
       }).join('');
-    } else {
+    } else if (this.shopTab === 'pets' || this.shopTab === 'chars') {
       const list = SKINS.filter((s) =>
         this.shopTab === 'pets' ? s.category === 'pet' : s.category !== 'pet'
       );
@@ -486,12 +523,21 @@ export class GameUI {
           const adProg = this.progression.getAdProgress(`skin_${s.id}`);
           const preview = this.skinPreviewCache.get(s.id) ?? '';
           const raritySpec = RARITY_TOKENS[s.rarity];
-
+          const starLv = this.progression.getSkinStar(s.id);
+          const upReq = getSkinStarUpgradeCost(starLv, save.starShards);
+          const starHtml = unlocked
+            ? `<div style="font-size:11px;color:var(--ico-trophy);margin-bottom:4px;">${'★'.repeat(starLv)}${'☆'.repeat(5 - starLv)}</div>`
+            : '';
           let btnHtml = '';
-          if (equipped) {
-            btnHtml = `<button class="mini-btn is-selected">出战中</button>`;
-          } else if (unlocked) {
-            btnHtml = `<button class="mini-btn primary" data-select-skin="${s.id}">选择出战</button>`;
+          if (unlocked) {
+            const equipBtn = equipped
+              ? `<button class="mini-btn is-selected" style="flex:1;">出战中</button>`
+              : `<button class="mini-btn primary" style="flex:1;" data-select-skin="${s.id}">出战</button>`;
+            const upBtn =
+              starLv >= 5
+                ? `<button class="mini-btn neutral" style="flex:1;" disabled>满星5★</button>`
+                : `<button class="mini-btn reward" style="flex:1;" data-upgrade-skin="${s.id}">升星 ${upReq.coins}币</button>`;
+            btnHtml = `<div style="display:flex;gap:4px;">${equipBtn}${upBtn}</div>`;
           } else if (s.unlockType === 'coins') {
             btnHtml = `<button class="mini-btn reward" data-buy-skin="${s.id}">${s.unlockTarget} 金币解锁</button>`;
           } else if (s.unlockType === 'ad') {
@@ -513,12 +559,29 @@ export class GameUI {
                 <img class="skin-avatar" src="${s.toapiAvatarPath || preview}" onerror="this.onerror=null;this.src='${preview}'" alt="${s.name}" />
               </div>
               <div class="item-name">${s.name}</div>
+              ${starHtml}
               <div class="item-desc">${s.passiveText}</div>
               ${btnHtml}
             </div>
           `;
         })
         .join('');
+    }
+
+    if (this.shopTab === 'trails') {
+      gridHtml = TRAIL_EFFECTS.map((tr) => {
+        const unlocked = this.progression.isTrailUnlocked(tr.id);
+        const equipped = save.selectedTrailId === tr.id;
+        return `
+          <div class="item-card ${equipped ? 'is-selected' : ''}">
+            <div class="item-name">${tr.name}</div>
+            <div class="item-desc">${tr.desc}</div>
+            <button class="mini-btn ${equipped ? 'is-selected' : unlocked ? 'primary' : 'reward'}" data-trail-id="${tr.id}">
+              ${equipped ? '使用中' : unlocked ? '立即装备' : `${tr.cost} 金币解锁`}
+            </button>
+          </div>
+        `;
+      }).join('');
     }
 
     return `
@@ -531,9 +594,66 @@ export class GameUI {
           <div class="tabs">
             <button class="tab-btn ${this.shopTab === 'themes' ? 'is-selected' : ''}" data-shop-tab="themes">主题馆</button>
             <button class="tab-btn ${this.shopTab === 'pets' ? 'is-selected' : ''}" data-shop-tab="pets">萌宠馆</button>
-            <button class="tab-btn ${this.shopTab === 'chars' ? 'is-selected' : ''}" data-shop-tab="chars">人物神兽馆</button>
+            <button class="tab-btn ${this.shopTab === 'chars' ? 'is-selected' : ''}" data-shop-tab="chars">人物神兽</button>
+            <button class="tab-btn ${this.shopTab === 'trails' ? 'is-selected' : ''}" data-shop-tab="trails">特效馆</button>
           </div>
           <div class="card-grid">${gridHtml}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  private renderBlindBoxModal(): string {
+    const shards = this.progression.data.starShards;
+    return `
+      <div class="modal-backdrop pointer-auto">
+        <div class="modal-card" style="text-align:center;">
+          <div class="modal-header">
+            <div class="modal-title">${ICONS.star} 星际盲盒机</div>
+            <button class="icon-btn" data-action="close-modal">${ICONS.close}</button>
+          </div>
+          <div class="modal-badge-ico">${ICONS.star}</div>
+          <div style="font-size:14px;font-weight:700;color:var(--ico-trophy);margin-bottom:6px;">
+            星辉碎片：${shards}（满 20 碎片升星享 5 折金币优惠）
+          </div>
+          <div style="font-size:13px;color:var(--text-muted);margin-bottom:16px;line-height:1.5;">
+            ${this.lastBlindBoxSummary}
+          </div>
+          <div style="display:flex;gap:10px;">
+            <button class="btn btn-primary compact" style="flex:1;" data-action="pull-box-1">单抽 (${ECONOMY.BLIND_BOX_SINGLE_COST}币)</button>
+            <button class="btn btn-reward" style="flex:1;" data-action="pull-box-10">十连保底 (${ECONOMY.BLIND_BOX_TEN_COST}币)</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  private renderTasksModal(): string {
+    const tasks = this.progression.getDailyTasks();
+    return `
+      <div class="modal-backdrop pointer-auto">
+        <div class="modal-card">
+          <div class="modal-header">
+            <div class="modal-title">${ICONS.check} 每日任务中心</div>
+            <button class="icon-btn" data-action="close-modal">${ICONS.close}</button>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            ${tasks
+              .map(
+                (t) => `
+              <div class="item-card" style="display:flex;justify-content:space-between;align-items:center;text-align:left;padding:10px 12px;">
+                <div>
+                  <div class="item-name" style="margin:0 0 4px;">${t.title} (${t.progress}/${t.target})</div>
+                  <div class="item-desc" style="margin:0;">奖励：+${t.rewardCoins} 金币 · +${t.rewardStardust} 星尘</div>
+                </div>
+                <button class="mini-btn ${t.done && !t.claimed ? 'reward' : 'neutral'}" data-claim-task="${t.key}" ${t.done && !t.claimed ? '' : 'disabled'}>
+                  ${t.claimed ? '已领取' : t.done ? '领取' : '进行中'}
+                </button>
+              </div>
+            `
+              )
+              .join('')}
+          </div>
         </div>
       </div>
     `;
@@ -900,6 +1020,28 @@ export class GameUI {
             this.activeModal = 'wheel';
             this.render();
             break;
+          case 'open-blindbox':
+            this.activeModal = 'blindbox';
+            this.render();
+            break;
+          case 'open-tasks':
+            this.activeModal = 'tasks';
+            this.render();
+            break;
+          case 'pull-box-1': {
+            const res = this.progression.pullBlindBox(1);
+            if (res.ok) this.lastBlindBoxSummary = res.message;
+            this.showToast(res.message);
+            this.render();
+            break;
+          }
+          case 'pull-box-10': {
+            const res = this.progression.pullBlindBox(10);
+            if (res.ok) this.lastBlindBoxSummary = res.message;
+            this.showToast(res.message);
+            this.render();
+            break;
+          }
           case 'open-monument':
             this.activeModal = 'monument';
             this.render();
@@ -1021,9 +1163,48 @@ export class GameUI {
       };
     });
 
+    this.root.querySelectorAll<HTMLElement>('[data-toggle-buff]').forEach((el) => {
+      el.onclick = () => {
+        const id = el.dataset.toggleBuff as PreRunBuffType;
+        if (this.selectedBuffs.has(id)) {
+          this.selectedBuffs.delete(id);
+        } else {
+          this.selectedBuffs.add(id);
+        }
+        this.render();
+      };
+    });
+
+    this.root.querySelectorAll<HTMLElement>('[data-upgrade-skin]').forEach((el) => {
+      el.onclick = () => {
+        const id = el.dataset.upgradeSkin!;
+        const res = this.progression.upgradeSkinStar(id);
+        this.showToast(res.message);
+        this.render();
+      };
+    });
+
+    this.root.querySelectorAll<HTMLElement>('[data-trail-id]').forEach((el) => {
+      el.onclick = () => {
+        const id = el.dataset.trailId as TrailEffectId;
+        const res = this.progression.buyOrSelectTrail(id);
+        this.showToast(res.message);
+        this.render();
+      };
+    });
+
+    this.root.querySelectorAll<HTMLElement>('[data-claim-task]').forEach((el) => {
+      el.onclick = () => {
+        const key = el.dataset.claimTask as DailyTaskKey;
+        const res = this.progression.claimDailyTask(key);
+        this.showToast(res.message);
+        this.render();
+      };
+    });
+
     this.root.querySelectorAll<HTMLElement>('[data-shop-tab]').forEach((el) => {
       el.onclick = () => {
-        this.shopTab = el.dataset.shopTab as 'themes' | 'pets' | 'chars';
+        this.shopTab = el.dataset.shopTab as 'themes' | 'pets' | 'chars' | 'trails';
         this.render();
       };
     });

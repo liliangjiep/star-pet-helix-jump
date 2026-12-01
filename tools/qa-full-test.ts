@@ -283,4 +283,52 @@ test('每日激励广告频控：分场景上限拦截、全局18次拦截与跨
   assert.equal(prog.canWatchAd('unlock').allowed, true);
 });
 
+// 10. 满血二期长线系统校验（星际盲盒、1★→5★觉醒、独立特效、局前Buff跳层、每日任务）
+test('满血长线系统：星际盲盒十连、萌宠升星觉醒、特效购买、局前Buff与每日任务', () => {
+  const plat = new MockPlatform();
+  const prog = new ProgressionManager(plat);
+
+  // 星际盲盒余额不足拦截 + 十连保底 SR/SSR
+  assert.equal(prog.pullBlindBox(1).ok, false);
+  prog.data.coins = 5000;
+  const ten = prog.pullBlindBox(10);
+  assert.equal(ten.ok, true);
+  assert.equal(ten.results.length, 10);
+  assert.ok(ten.results.some((r) => r.rarity === 'SR' || r.rarity === 'SSR'), '十连抽必须保底 SR/SSR');
+
+  // 萌宠升星（含 20 碎片 5 折优惠）
+  prog.data.coins = 20000;
+  prog.data.starShards = 20;
+  assert.equal(prog.getSkinStar('pet_cat'), 1);
+  const up1 = prog.upgradeSkinStar('pet_cat');
+  assert.equal(up1.ok, true);
+  assert.equal(up1.newStar, 2);
+  assert.equal(prog.data.starShards, 0, '应消耗 20 星辉碎片享 5 折');
+  for (let s = 2; s < 5; s++) {
+    assert.equal(prog.upgradeSkinStar('pet_cat').ok, true);
+  }
+  assert.equal(prog.getSkinStar('pet_cat'), 5);
+  assert.equal(prog.upgradeSkinStar('pet_cat').ok, false, '满 5 星不可再升');
+
+  // 独立特效购买与切换
+  assert.equal(prog.buyOrSelectTrail('sakura').ok, true);
+  assert.equal(prog.data.selectedTrailId, 'sakura');
+
+  // 局前 Buff（开局护盾 + 极速跳 5 层）
+  const buffPay = prog.purchasePreRunBuffs(['startShield', 'skip5']);
+  assert.equal(buffPay.ok, true);
+  assert.equal(buffPay.totalCost, 400);
+  const engine = new HelixGameEngine(prog);
+  engine.startRun({ mode: 'level', preRunBuffs: ['startShield', 'skip5'] });
+  assert.equal(engine.getSnapshot().hasShield, true);
+  assert.equal(engine.layers[0].shattered, true);
+  assert.equal(engine.layers[4].shattered, true);
+
+  // 每日任务完成与领奖防重
+  prog.recordDailyTask('use_item_1', 1);
+  assert.equal(prog.hasClaimableDailyTask(), true);
+  assert.equal(prog.claimDailyTask('use_item_1').ok, true);
+  assert.equal(prog.claimDailyTask('use_item_1').ok, false, '每日任务奖励不可重复领取');
+});
+
 console.log(`\n🎉 全量回归测试通过：${passedTests}/${passedTests} 项全部绿灯！`);

@@ -12,11 +12,31 @@ export type GameStatus =
   | 'victory'
   | 'gameover';
 
-/** 扇区材质与功能类型：普通安全、危险障碍、高跳弹簧、裂纹易碎冰板（踩2次碎）、终点 */
-export type SliceKind = 'safe' | 'danger' | 'spring' | 'fragile' | 'finish';
+/** 扇区材质与功能类型：普通安全、危险障碍、高跳弹簧、裂纹易碎冰板（踩2次碎）、金币狂欢板、加速传送环、终点 */
+export type SliceKind = 'safe' | 'danger' | 'spring' | 'fragile' | 'coin' | 'boost' | 'finish';
 
 /** 局内主动道具类型 */
 export type ActiveItemType = 'freeze' | 'drill' | 'shield';
+
+/** 局前祝福 Buff 类型 */
+export type PreRunBuffType = 'startShield' | 'skip5' | 'fever50' | 'score30';
+
+/** 独立下坠拖尾与碎盘特效外观 ID */
+export type TrailEffectId = 'starlight' | 'sakura' | 'rainbow' | 'thunder';
+
+/** 每日任务类型键 */
+export type DailyTaskKey = 'play_2' | 'fireball_2' | 'use_item_1' | 'score_800';
+
+export interface DailyTaskItemState {
+  progress: number;
+  claimed: boolean;
+}
+
+export interface BlindBoxPullEntry {
+  kind: 'skin_new' | 'skin_shard' | 'stardust' | 'coins';
+  label: string;
+  rarity: 'R' | 'SR' | 'SSR';
+}
 
 /** 单层圆盘上的单个扇区 */
 export interface PlatformSlice {
@@ -49,6 +69,10 @@ export interface TowerLayer {
   isReverseSpin?: boolean;
   /** 是否为30°极限窄缝走廊层（穿过双倍狂热+高额加分） */
   isNarrowCorridor?: boolean;
+  /** 是否为金币狂欢层（整层旋转金币，砸穿瞬间爆发额外金币雨） */
+  isCoinFeverLayer?: boolean;
+  /** 是否为加速传送环层（穿过或踩中直接向下冲刺 3 层 + 狂热充能 +40%） */
+  isBoostRingLayer?: boolean;
   /** 是否包含护盾悬浮道具及角度 */
   hasShieldPickup: boolean;
   shieldAngle: number;
@@ -212,6 +236,18 @@ export interface PlayerSaveData {
     drill: number;
     shield: number;
   };
+  /** 萌宠/角色星级（1~5 星觉醒） */
+  skinStars: Record<string, number>;
+  /** 星辉碎片（星际盲盒抽到重复角色自动转化，用于抵扣升星费用） */
+  starShards: number;
+  /** 累计星际盲盒抽取次数 */
+  totalBlindBoxPulls: number;
+  /** 已解锁与当前装备的下坠/碎盘特效外观 */
+  unlockedTrailIds: TrailEffectId[];
+  selectedTrailId: TrailEffectId;
+  /** 每日任务日期与进度 */
+  dailyTaskDate: string;
+  dailyTasks: Record<DailyTaskKey, DailyTaskItemState>;
   /** 玩家基础设置 */
   settings: {
     soundEnabled: boolean;

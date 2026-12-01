@@ -1,5 +1,5 @@
 import { getSkinById } from './catalog';
-import { getMonumentScoreBonusRate } from './economy';
+import { getMonumentScoreBonusRate, getSkinStarBonus } from './economy';
 import {
   appendEndlessLayers,
   generateTowerLayers,
@@ -13,6 +13,7 @@ import {
   GameSnapshot,
   GameStatus,
   PlatformSlice,
+  PreRunBuffType,
   TowerLayer
 } from './types';
 
@@ -23,7 +24,10 @@ const DISK_HALF_THICKNESS = 0.22;
 const EDGE_FORGIVENESS = 0.08;
 
 export interface EngineCallbacks {
-  onBounce?: (kind: 'safe' | 'spring' | 'shieldBreak' | 'fragileCrack', layerIndex: number) => void;
+  onBounce?: (
+    kind: 'safe' | 'spring' | 'shieldBreak' | 'fragileCrack' | 'boostRing' | 'coinFever',
+    layerIndex: number
+  ) => void;
   onLayerPass?: (layer: TowerLayer, combo: number, isFireball: boolean, isFever: boolean) => void;
   onLayerShatter?: (layer: TowerLayer, smash: boolean) => void;
   onShieldPickup?: (layerIndex: number) => void;
@@ -64,6 +68,7 @@ export class HelixGameEngine {
   private stardustEarnedThisRun = 0;
   private trialThemeId?: string;
   private trialSkinId?: string;
+  private activeBuffs: Set<PreRunBuffType> = new Set();
   private currentLayerIndex = 0;
   private invulnerableTimer = 0;
   private hitStopTimer = 0;
@@ -99,12 +104,14 @@ export class HelixGameEngine {
     trialThemeId?: string;
     trialSkinId?: string;
     startWithFever?: boolean;
+    preRunBuffs?: PreRunBuffType[];
     friendMarkers?: Array<{ layerIndex: number; name: string; avatarColor: string; score: number }>;
   }): void {
     this.mode = options.mode;
     this.level = options.mode === 'level' ? this.progression.data.currentLevel : 1;
     this.trialThemeId = options.trialThemeId;
     this.trialSkinId = options.trialSkinId;
+    this.activeBuffs = new Set(options.preRunBuffs ?? []);
 
     this.layers = generateTowerLayers({
       mode: this.mode,
@@ -131,10 +138,27 @@ export class HelixGameEngine {
     this.invulnerableTimer = 0;
     this.hitStopTimer = 0;
 
-    // 应用皮肤被动与动态难度防流失保护（连败 3 次自动送 1 层护盾）
+    // 应用皮肤被动、局前护盾 Buff 与动态难度防流失保护（连败 3 次自动送 1 层护盾）
     const activeSkin = getSkinById(this.getActiveSkinId());
     this.hasShield =
-      Boolean(activeSkin.passive.startShield) || this.consecutiveFailsOnLevel >= 3;
+      Boolean(activeSkin.passive.startShield) ||
+      this.activeBuffs.has('startShield') ||
+      this.consecutiveFailsOnLevel >= 3;
+
+    // 局前 Buff「极速跳5层」：开局无敌冲穿前 5 层
+    if (this.activeBuffs.has('skip5')) {
+      const skipCount = Math.min(5, Math.max(0, this.layers.length - 3));
+      for (let i = 0; i < skipCount; i++) {
+        const layer = this.layers[i];
+        layer.passed = true;
+        layer.shattered = true;
+        this.currentLayerIndex = i + 1;
+      }
+      if (skipCount > 0) {
+        this.ballY = this.layers[skipCount].y + 1.65;
+        this.invulnerableTimer = 1.6;
+      }
+    }
 
     this.status = 'playing';
     this.progression.data.totalGamesPlayed += 1;
@@ -230,6 +254,7 @@ export class HelixGameEngine {
       this.hasShield = true;
     }
 
+    this.progression.recordDailyTask('use_item_1', 1);
     this.callbacks.onItemUsed?.(type);
     this.emitState();
     return true;
@@ -420,6 +445,40 @@ export class HelixGameEngine {
           return;
         }
 
+        // 5.6 加速传送环：触发向下无敌冲刺穿透 3 层 + 狂热能量 +40%
+        if (hitSlice.kind === 'boost') {
+          this.ballY = surfaceY;
+          this.ballVy = this.bounceVelocity * 0.4;
+          this.squashFactor = 0.6;
+          this.invulnerableTimer = Math.max(this.invulnerableTimer, 1.4);
+          this.feverEnergy = Math.min(100, this.feverEnergy + 40);
+          if (this.feverEnergy >= 100 && this.feverRemainingSec <= 0) {
+            this.feverRemainingSec = 3.2;
+            this.callbacks.onFeverStart?.();
+          }
+          for (let k = layer.index; k < Math.min(this.layers.length - 1, layer.index + 3); k++) {
+            const targetL = this.layers[k];
+            if (!targetL.shattered && targetL.slices[0]?.kind !== 'finish') {
+              this.handleLayerPassed(targetL, true);
+            }
+          }
+          this.callbacks.onBounce?.('boostRing', layer.index);
+          this.emitState();
+          return;
+        }
+
+        // 5.7 金币狂欢板：踩中直接爆碎穿层并爆发 +15 金币雨
+        if (hitSlice.kind === 'coin') {
+          this.ballY = surfaceY;
+          this.ballVy = this.bounceVelocity * 0.5;
+          this.squashFactor = 0.65;
+          this.coinsEarnedThisRun += 15;
+          this.handleLayerPassed(layer, true);
+          this.callbacks.onBounce?.('coinFever', layer.index);
+          this.emitState();
+          return;
+        }
+
         // 6. 普通安全踏板：弹跳
         this.ballY = surfaceY;
         this.ballVy = this.bounceVelocity;
@@ -443,20 +502,36 @@ export class HelixGameEngine {
     const isFireball = this.combo >= 3;
     const isFever = this.feverRemainingSec > 0;
     const mult = isFever ? 4 : Math.min(5, this.combo);
-    // 穿过 30° 极限窄缝走廊额外享受 3 倍分数与双倍狂热充能，叠加星际纪念塔永久分数加成
+    // 叠加：极限窄缝 3x、星际纪念塔永久加分、萌宠星级加分、局前冲榜 +30% Buff
     const corridorMult = layer.isNarrowCorridor ? 3 : 1;
+    const activeSkinId = this.getActiveSkinId();
+    const skin = getSkinById(activeSkinId);
+    const starBonus = getSkinStarBonus(this.progression.getSkinStar(activeSkinId));
     const monumentBonus = 1 + getMonumentScoreBonusRate(this.progression.data.monumentLevel);
-    const layerScore = Math.round((smash ? 25 : 10) * mult * corridorMult * monumentBonus);
+    const scoreBuffMult = this.activeBuffs.has('score30') ? 1.3 : 1;
+    const layerScore = Math.round(
+      (smash ? 25 : 10) * mult * corridorMult * monumentBonus * (1 + starBonus.scoreBonusRate) * scoreBuffMult
+    );
     this.score += layerScore;
 
-    // 累加局内金币与狂热能量（单层产出 1~2 金币，杜绝单局通胀）
-    const skin = getSkinById(this.getActiveSkinId());
-    const coinGain = Math.max(1, Math.round((smash ? 2 : 1) * (1 + (skin.passive.coinBonusRate ?? 0))));
+    // 累加局内金币与狂热能量（单层产出 1~2 金币，金币狂欢层额外 +12 币）
+    const coinRate = 1 + (skin.passive.coinBonusRate ?? 0) + starBonus.coinBonusRate;
+    const coinGain =
+      Math.max(1, Math.round((smash ? 2 : 1) * coinRate)) + (layer.isCoinFeverLayer ? 12 : 0);
     this.coinsEarnedThisRun += coinGain;
 
+    if (smash && (isFireball || isFever)) {
+      this.progression.recordDailyTask('fireball_2', 1);
+    }
+    this.progression.recordDailyTask('score_800', this.score, true);
+
     if (!isFever) {
+      const feverBuffMult = this.activeBuffs.has('fever50') ? 1.5 : 1;
       const charge =
-        (smash ? 12 : 7) * (layer.isNarrowCorridor ? 2 : 1) * (1 + (skin.passive.feverChargeBonus ?? 0));
+        (smash ? 12 : 7) *
+        (layer.isNarrowCorridor ? 2 : 1) *
+        (1 + (skin.passive.feverChargeBonus ?? 0) + starBonus.feverBonusRate) *
+        feverBuffMult;
       this.feverEnergy = Math.min(100, this.feverEnergy + charge);
       if (this.feverEnergy >= 100) {
         this.feverRemainingSec = 3.2;
@@ -495,6 +570,7 @@ export class HelixGameEngine {
     if (this.score > this.progression.data.bestEndlessScore) {
       this.progression.data.bestEndlessScore = this.score;
     }
+    this.progression.recordDailyTask('play_2', 1);
     this.progression.save();
 
     const snap = this.getSnapshot();
@@ -514,6 +590,7 @@ export class HelixGameEngine {
     if (this.score > this.progression.data.bestEndlessScore) {
       this.progression.data.bestEndlessScore = this.score;
     }
+    this.progression.recordDailyTask('play_2', 1);
     this.progression.save();
 
     const snap = this.getSnapshot();

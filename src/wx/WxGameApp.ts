@@ -1006,7 +1006,7 @@ export class WxGameApp {
         this.sound.play('powerup');
         this.showToast('已消耗 100 金币强力复活');
       } else {
-        this.showToast('金币不足 100，可转发好友助力复活');
+        this.showToast('金币不足 100，闯关或签到可获得金币');
       }
     });
 
@@ -1142,12 +1142,28 @@ export class WxGameApp {
         ctx.fillText(s.passiveText.slice(0, 11), cx + 10, cy + 48);
 
         const cost = s.unlockType === 'coins' ? s.unlockTarget : s.unlockTarget * 250;
-        const btnText = equipped ? '出战中' : unlocked ? '选择出战' : `${cost}币解锁`;
+        const isSigninSkin = s.unlockType === 'signin';
+        const isWheelSkin = s.unlockType === 'wheel';
+        const btnText = equipped
+          ? '出战中'
+          : unlocked
+            ? '选择出战'
+            : isSigninSkin
+              ? `签到${s.unlockTarget}天领`
+              : isWheelSkin
+                ? '转盘抽奖领'
+                : `${cost}币解锁`;
         this.drawButton(ctx, cx + 10, cy + 68, cw - 20, 32, btnText, equipped ? 'neutral' : unlocked ? 'primary' : 'reward', () => {
           if (unlocked) {
             this.progression.data.selectedSkinId = s.id;
             this.progression.save();
             this.showToast(`已出战：${s.name}`);
+          } else if (isSigninSkin) {
+            this.activeModal = 'signin';
+            this.showToast(`累计签到 ${s.unlockTarget} 天免费领取 ${s.name}`);
+          } else if (isWheelSkin) {
+            this.activeModal = 'wheel';
+            this.showToast(`前往每日幸运转盘抽取 ${s.name}`);
           } else if (this.progression.buySkinWithCoins(s.id, true)) {
             this.showToast(`已解锁并出战：${s.name}`);
           } else {

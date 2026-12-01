@@ -445,12 +445,22 @@ export class GameUI {
           btnHtml = `<button class="mini-btn neutral" disabled>${t.tag}</button>`;
         }
 
+        const displayTag = ENABLE_ADS
+          ? t.tag
+          : t.unlockType === 'ad'
+            ? '金币解锁'
+            : t.unlockType === 'signin'
+              ? `签到${t.unlockTarget}天解锁`
+              : t.unlockType === 'daily'
+                ? `每日挑战${t.unlockTarget}天`
+                : t.tag;
+
         // 预览卡严格遵守 v1.3：>=85% 冷调派生底色 + 居中微型螺旋塔 + <=15% 面积 AccentLightColor 边缘光与主题结构符号
         return `
           <div class="item-card ${equipped ? 'is-selected' : ''}">
             <div class="theme-swatch" style="background-color:${derived.bgTop};">
               ${this.renderThemePreviewSvg(derived)}
-              <span class="theme-swatch-tag">${t.tag}</span>
+              <span class="theme-swatch-tag">${displayTag}</span>
             </div>
             <div class="item-name">${t.name}</div>
             <div class="item-desc">${t.desc}</div>
